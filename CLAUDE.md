@@ -42,12 +42,19 @@ We also keep Markdown documentation in `docs/`. This is our choice, not an assig
 - **Requirements:** approved (29 December 2026) and checked against the original assignment. See `docs/requirements.md`; how to export the chats is still open (section 16.1). Where that file and this one disagree, follow that file.
 - **Build order:** core page, then an early hosting test with one real lookup, then register integration, then final deployment.
 - **Architecture and tech stack:** approved (29 December 2026). See `docs/architecture.md`.
-- **Implementation:** the validation rules are built in four phases. Do not start one until the developer has approved the previous one.
+- **Validation rules:** complete, in four phases.
   - **A. One CIN:** complete. `checkCin()` in `public/js/identifiers.js` finds format errors and decodes listing, state, year and type. Future, very old and unknown values stay valid.
   - **B. Warnings:** complete. `checkCin()` also returns `warnings` for unknown state and type codes, and for future and pre-1850 years. They never affect validity. Pass it the year from `currentYearInIndia()`.
   - **C. LLPINs and unrecognised text:** complete. `checkIdentifier()` decides what one entry is (rules in ID-1, first match wins) and adds `kind` to the result. Use it instead of `checkCin()` for anything a user typed.
   - **D. Whole list:** complete. `checkList()` in `public/js/list.js` handles line numbers, blank lines, duplicates and limits (rules in `docs/requirements.md`, section 3.1). It chooses up to 25 identifiers to look up but sends no requests. Use it for the full text a user submits.
-- **Tests:** run `npm test`. There are no dependencies to install.
+- **Core page:** complete, and runs only on the developer's computer so far. It checks format only and never claims that a company or LLP is registered.
+  - `public/js/results.js` turns entries into the words to show: status, details, summary, filter, groups of 100, and codes for invisible characters. It never touches the page.
+  - `public/js/app.js` reads the text box, calls `checkList()` and draws the results. Add text only with `textContent` or as plain text, never as HTML.
+  - Results stay while the user edits, marked "Previous results" until the text matches the last successful check (UX-8).
+- **Run it:** `npm start`, then open http://localhost:3000. `scripts/dev-server.js` is for development only.
+- **Tests:** run `npm test`. There are no dependencies to install. On 29 December 2026 there were 224 tests: 223 passed and 1 was skipped, because Windows did not allow a link to a single file.
+- **Browser checks:** done in Chrome with temporary scripts that are not in the repository, so `npm test` does not cover `app.js` or the design. All passed on 29 December 2026. A permanent browser test suite waits until after the hosting test.
+- **Not done yet:** Safari, Firefox, real phones and screen readers are untested. Hosting and register lookups have not been started, so there are no names or statuses, and LLPs show no state or year. Get approval before starting either.
 
 Update this section when the phase changes.
 

@@ -492,6 +492,10 @@ The values shown in quotes, and the suggested corrections, always come from the 
 - **UX-3 (MUST) [D]** Keep the user's text after submitting, so it can be corrected and sent again.
 - **UX-4 (MUST) [D]** Prevent the same submission from being sent twice while it is running.
 - **UX-5 (MUST) [D]** Do not rely on colour alone to show a state. The page works with a keyboard.
+- **UX-6 (MUST) [D]** Show long result lists 100 at a time, with a button for more. Always say how many are shown out of how many, such as "Showing 100 of 2,272". The summary (ST-4) counts every entry, shown or not.
+- **UX-7 (MUST) [D]** Offer a "Needs attention" filter, which shows only entries that are not valid or have a warning. It searches **every** entry, not only those already shown.
+- **UX-8 (MUST) [D]** Always make clear whether the results belong to the current text or an earlier one. When the text differs from the text last checked successfully, keep the results, but change their heading from "Results" to "Previous results" and show: "Your text has changed. Press Check to update these results." If the text is changed back exactly, undo both.
+- **UX-9 (MUST) [D]** Show a character that cannot be seen, such as U+2800, as a marked code. This is only for display: validation always uses the original text.
 
 ### Design and first use
 
@@ -603,6 +607,13 @@ The values shown in quotes, and the suggested corrections, always come from the 
 | T84 | `null`, `undefined`, a number, a list and an object as the whole input, **always with a valid `currentYear`**. The year is checked first, so a bad year would throw a `TypeError` before the input is looked at | `NOT_TEXT`, without crashing. Nothing is converted to text |
 | T85 | `currentYear` missing or not a whole number, with non-empty input **and** with empty input | Throws a `TypeError` both times |
 | T86 | Every whole-list error | `entries` and `identifiersToLookUp` are both empty lists |
+
+**Long result lists (UX-6 and UX-7):**
+
+| # | Test | Expected result |
+|---|---|---|
+| T87 | 250 entries | Shown as 100, then 100, then 50, in order, with none missing or repeated. The summary counts all 250 |
+| T88 | 2,000 entries where only the last one is invalid | "Needs attention" shows that entry straight away |
 
 ### 14.2 Validation without the API
 

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CIN Checker: check company and LLP numbers</title>
+  <meta name="description" content="Paste Indian company (CIN) and LLP (LLPIN) numbers to see which are written correctly, what is wrong with the others, and what each one means.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238f3f9e'/%3E%3Cpath d='M9 17l5 5 9-12' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <p class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8"/>
+        <path d="M9 17l5 5 9-12"/>
+      </svg>
+      CIN Checker
+    </p>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>Check your <em>CIN or LLPIN</em></h1>
+      <p>Validate the format of Indian company and LLP identification numbers.</p>
+    </section>
+
+    <section class="card checker" aria-label="Check numbers">
+      <label class="checker-label" for="identifiers">CINs and LLPINs, one per line</label>
+      <textarea id="identifiers" rows="7" spellcheck="false" autocomplete="off" autocapitalize="characters"
+        aria-describedby="example input-error"></textarea>
+      <p id="input-error" class="input-error" role="alert" hidden></p>
+      <div class="checker-actions">
+        <p id="example" class="hint">For example, <code>L17110MH1973PLC019786</code> or <code>AAA-0565</code></p>
+        <button id="example-button" class="button button-quiet" type="button">Try an example</button>
+        <button id="check-button" class="button button-main" type="button">Check</button>
+      </div>
+      <noscript><p class="input-error">This page needs JavaScript. Please turn it on in your browser and reload.</p></noscript>
+    </section>
+
+    <!-- Filled in by app.js -->
+    <section id="results" class="results" aria-labelledby="results-heading" hidden>
+      <div role="status">
+        <p id="outdated-notice" class="outdated-notice" hidden>Your text has changed. Press Check to update these results.</p>
+      </div>
+      <h2 id="results-heading" tabindex="-1" aria-describedby="summary">Results</h2>
+      <p id="summary" class="summary"></p>
+      <p class="format-note">“Valid format” means the number is written correctly. It does <strong>not</strong> confirm that the company or LLP is registered.</p>
+
+      <fieldset class="filter">
+        <legend>Show</legend>
+        <label><input type="radio" name="filter" id="filter-all" checked> <span id="filter-all-text"></span></label>
+        <label><input type="radio" name="filter" id="filter-attention"> <span id="filter-attention-text"></span></label>
+      </fieldset>
+
+      <p id="nothing-to-show" class="card nothing" hidden>Nothing needs attention. Every entry has a valid format and no warnings.</p>
+      <ol id="result-list" class="card result-list"></ol>
+      <div class="more">
+        <p id="progress" role="status"></p>
+        <button id="more-button" class="button button-quiet" type="button" hidden></button>
+      </div>
+    </section>
+
+    <section class="anatomy" aria-labelledby="anatomy-heading">
+      <h2 id="anatomy-heading">What a CIN tells you</h2>
+      <dl class="anatomy-parts">
+        <div><dt>L</dt><dd>Listed, or U for unlisted</dd></div>
+        <div><dt>17110</dt><dd>Industry code</dd></div>
+        <div><dt>MH</dt><dd>State</dd></div>
+        <div><dt>1973</dt><dd>Year of incorporation</dd></div>
+        <div><dt>PLC</dt><dd>Company type</dd></div>
+        <div><dt>019786</dt><dd>Registration number</dd></div>
+      </dl>
+      <p>These parts are read from the number itself. They do not show whether the company is registered or active.</p>
+      <p>An LLPIN, such as <code>AAA-0565</code>, is only a reference number. It does not contain a state, a year or a listing status.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>An independent project made for the FileSure AI Builder Internship. Not an official FileSure or Ministry of Corporate Affairs service.</p>
+  </footer>
+</body>
+</html>
