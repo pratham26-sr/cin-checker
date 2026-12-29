@@ -4,33 +4,45 @@
 
 A web application that accepts multiple CIN/LLPIN numbers, one per line, and validates them. It is being built for the FileSure AI Builder Internship assignment.
 
-For each submitted identifier, the application should eventually report:
+### Required by the assignment
 
-- Whether the identifier is valid
-- Exact validation errors, if invalid
-- Company/LLP name
-- Listed/unlisted status
+For each identifier:
+
+- Whether it is valid and, if not, exactly what is wrong
+- Whether it is a company or an LLP
+- Listed or unlisted
 - State
-- Incorporation year
+- Year of incorporation
 - Company type
 
-It must handle empty inputs, incorrect formats, long inputs and multiple identifiers.
+The page must handle empty, wrong and very long input, and be clear on first use, on phones and laptops.
+
+### Additional features (our choice, not in the assignment)
+
+- Looking up identifiers in the data.gov.in register
+- Company/LLP name
+- Status, such as Active or Strike Off
+
+The core must work without these. Checking the format and finding a register record are always reported separately.
 
 ## Deliverables
 
 Deadline: **31 December 2026, 11:59 PM IST**
 
-1. Publicly deployed working application
+1. Working page on a free public host, open to anyone without signing in
 2. Public GitHub repository
-3. Complete, unedited AI conversation logs in `ai-chats/`
-4. Markdown documentation
-5. A 5–10 minute interview-style video explaining the project
+3. Every AI conversation about this task, unedited, as Markdown files in `ai-chats/`
+4. An unscripted, interview-style video, about 5 minutes and 10 at most
+
+We also keep Markdown documentation in `docs/`. This is our choice, not an assignment requirement.
 
 ## Current status
 
-- **Phase:** setup complete; research not started, awaiting the developer's approval.
-- **Tech stack:** not decided.
-- **Do not write application logic, UI or placeholder implementations yet.**
+- **Research:** complete (29 December 2026). See `docs/research.md`; where its sections disagree, the latest one is correct.
+- **Requirements:** approved (29 December 2026) and checked against the original assignment. See `docs/requirements.md`; how to export the chats is still open (section 16.1). Where that file and this one disagree, follow that file.
+- **Build order:** core page, then an early hosting test with one real lookup, then register integration, then final deployment.
+- **Architecture and tech stack:** approved (29 December 2026). See `docs/architecture.md`.
+- **Do not write application code until the developer has reviewed the initial file structure.**
 
 Update this section when the phase changes.
 
