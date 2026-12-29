@@ -56,7 +56,8 @@ cin_checker/
 │   ├── index.html          Page structure
 │   ├── styles.css          Design
 │   └── js/
-│       ├── identifiers.js  Validation and decoding rules (shared with the backend)
+│       ├── identifiers.js  Validation and decoding rules for one entry (shared with the backend)
+│       ├── list.js         Checks a whole list and chooses what to look up
 │       ├── codes.js        Known state and company type codes
 │       ├── results.js      Combines decoded and register details
 │       └── app.js          Connects the page: reads input, shows results
@@ -75,6 +76,26 @@ cin_checker/
 - **Why `src/` is separate:** its code uses the API key and must never be sent to the browser.
 - **Easy to change:** codes, limits and messages are each kept in one place.
 
+### How `list.js` and `identifiers.js` work together
+
+```
+app.js ── all the text ──► list.js ── one line at a time ──► identifiers.js ──► codes.js
+       ◄── entries, and ──         ◄──── one result ────────
+           identifiers to look up
+```
+
+| File | Knows about | Does not know about |
+|---|---|---|
+| `identifiers.js` | One entry: what it is, whether it is valid, what it means | Other lines, duplicates or limits |
+| `list.js` | Lines, line numbers, duplicates, the 50,000-character limit and the limit of 25 | CIN and LLPIN rules. It calls `checkIdentifier()` for those |
+
+- **`list.js` makes no API calls.** It only prepares `identifiersToLookUp`, a list of up to 25 different valid identifiers. Later, `app.js` sends that list to the backend.
+- **Why a separate file:** each file has one job, and the tested rules for single entries stay unchanged.
+- **Matching replies to lines:** the backend replies for each identifier, and the page matches replies by normalized value, not by position. Duplicates therefore share one reply.
+- **The backend does not rely on this.** It still checks every identifier and applies the limit of 25 itself.
+
+The exact rules and result are in [requirements.md](requirements.md), section 3.1.
+
 ## 4. Request flow: one example
 
 A visitor pastes three lines:
@@ -85,10 +106,10 @@ AAA-0565
 L17110MH1973PLC01978
 ```
 
-1. **Split.** The page makes three entries and keeps the original text of each.
-2. **Validate.** Lines 1 and 2 are valid. Line 3 is invalid: "A CIN has 21 characters. This one has 20."
+1. **Split.** The page passes the text to `checkList()` in `list.js`, which makes three entries and keeps the line number and original text of each.
+2. **Validate.** `list.js` checks each entry with `checkIdentifier()`. Lines 1 and 2 are valid. Line 3 is invalid: "A CIN has 21 characters. This one has 20."
 3. **Decode and show.** Line 1 immediately shows Company, Listed, Maharashtra, 1973, Public limited. Line 2 shows only "LLP", because an LLPIN contains nothing else. Both say "Checking the register…".
-4. **Request.** The page sends lines 1 and 2 to `/api/lookup`. Line 3 is not sent.
+4. **Request.** The page sends `identifiersToLookUp`, here lines 1 and 2, to `/api/lookup`. Line 3 is not sent.
 5. **Check again.** The backend validates both itself, because anyone can send it a request without using our page.
 6. **Look up.** The backend adds the secret key and asks data.gov.in about each one.
 7. **Reply.** It returns only the fields we need, never the key or registered addresses.
@@ -111,6 +132,8 @@ The reply has one outcome for each identifier:
 | `rate_limited` | The register refused because of too many requests, or this lookup was skipped after that happened |
 | `unavailable` | The lookup failed for another reason, or ran out of time |
 | `not_checked` | Past the limit of 25 |
+
+Our page sends at most 25, so it never causes `not_checked`. That outcome is for requests that skip our page. Entries that `list.js` marks `limit_reached` are never sent, and the page shows both cases as "Register not checked".
 
 **One request per submission, not one per identifier.** This lets the backend enforce every limit in one place. The cost is that register details appear together at the end, not one by one. That is acceptable because validation results are already on screen.
 

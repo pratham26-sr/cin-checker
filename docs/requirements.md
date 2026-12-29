@@ -6,7 +6,7 @@
 | Deadline | 31 December 2026, 11:59 PM IST |
 | Based on | The original assignment, the developer's decisions, and [research.md](research.md), mainly sections 10 and 11 |
 
-This document says **what** the application must do. It does not choose technologies or describe how to build it.
+This document says **what** the application must do. It does not choose technologies or describe how to build it. Section 3.1 is the one exception: it defines a function's inputs and results, because later parts depend on them.
 
 ## How to read this document
 
@@ -31,7 +31,7 @@ Checked against the original assignment on 29 December 2026. Section 18 maps eve
 | Format validity | Whether the identifier is correctly formed. Checked without any outside data |
 | Register existence | Whether the identifier has a record in the register copy. Needs a lookup |
 | Register unavailable | The lookup failed, so we don't know whether a record exists. This is an API failure, not an answer |
-| Register not checked | We did not try the lookup, because the submission had more than 25 eligible identifiers. This is not a failure and not an answer |
+| Register not checked | We did not try the lookup, because the submission had more than 25 different eligible identifiers. This is not a failure and not an answer |
 | Eligible | Has a valid format, so it can be looked up. Warnings don't matter |
 | Not available | The detail should exist, but we could not get it |
 | Not applicable | The detail does not exist for this kind of entity, such as listing status for an LLP |
@@ -112,22 +112,96 @@ Section 13 lists what is out of scope.
 | ID | Level | Requirement | Source |
 |---|---|---|---|
 | IN-1 | MUST | Accept multiple identifiers, one per line. Accept Windows, Mac and Linux line endings | [A] |
-| IN-2 | MUST | If the input is empty or only spaces, show a message and do nothing else | [A] |
-| IN-3 | MUST | Ignore blank lines between identifiers | [D] |
+| IN-2 | MUST | If the input is empty or has only blank lines, show a message and do nothing else. The size limit (IN-13) is checked first | [A], order [D] |
+| IN-3 | MUST | Skip blank lines, wherever they are. They still count in the line numbers. LIST-4 defines "blank" | [D] |
 | IN-4 | MUST | Remove spaces, tabs and invisible characters from both **ends** of each line | [D] |
 | IN-5 | MUST | Convert `a`–`z` to `A`–`Z`. Change no other character | [D] |
 | IN-6 | MUST | Keep the original entry and show it with its result. Use the normalized version only for validation, lookup and finding duplicates | [D] |
 | IN-7 | MUST | Treat a space **inside** an identifier as an error. Never remove or fix it silently | [D] |
-| IN-8 | MUST | Show a result for **every** submitted line, including duplicates. Mark a repeat, such as "Same as line 1". Never discard duplicates | [D] |
-| IN-9 | MUST | Show results in the order they were submitted, with line numbers | [D] |
+| IN-8 | MUST | Show a result for **every** submitted line that is not blank, including duplicates. Mark a repeat, valid or invalid, with the line where it **first** appeared, such as "Same as line 1". Never discard duplicates | [D] |
+| IN-9 | MUST | Show results in the order they were submitted, with their line numbers in the text box, **counting blank lines** | [D] |
 | IN-10 | MUST | Validate and decode **every** submitted identifier, however many there are | [D] |
 | IN-11 | MUST | Look up at most **25 different eligible identifiers** per submission: the first 25 in order. Repeats share one lookup, and invalid entries don't count. The number must be easy to change | [D] |
 | IN-16 | MUST | Mark the rest "Register not checked — lookup limit reached". Never call them invalid or not found, and never cut the input short silently | [D] |
 | IN-12 | MUST | Reject any line longer than 100 characters, and shorten it **only on screen**. Keep the full original internally | [A] "very long" input, limit [D] |
-| IN-13 | MUST | If the input is longer than 50,000 characters (about 2,200 CINs), process nothing, explain why and keep the text | [A] "very long" input, limit [D] |
+| IN-13 | MUST | If the input is longer than 50,000 characters (about 2,200 CINs), process nothing, explain why and keep the text. LIST-10 defines how characters are counted | [A] "very long" input, limit [D] |
 | IN-14 | MUST | One bad entry must not stop the others from being processed | [D] |
 | IN-15 | MUST | Enforce all limits on the backend, even if the page also checks them | [D] |
-| IN-17 | MUST | An entry that is not text, such as a number, list or empty value (`null`), is invalid with the error `NOT_TEXT`. Never convert it to text, and never crash. This can only happen when someone skips our page and calls the backend directly | [D] |
+| IN-17 | MUST | An entry that is not text, such as a number, list or empty value (`null`), is invalid with the error `NOT_TEXT`. Never convert it to text, and never crash. This can only happen when someone skips our page and calls the backend directly. LIST-11 covers a whole input that is not text | [D] |
+
+### 3.1 Checking a whole list (Phase D)
+
+One function checks everything the user submitted. It chooses which identifiers to look up, but **sends no requests**:
+
+```
+checkList(text, currentYear) → { error, entries, identifiersToLookUp }
+```
+
+All rules here are MUST and [D].
+
+**Splitting into lines**
+
+| ID | Rule |
+|---|---|
+| LIST-1 | Each physical line is one entry. Lines end with CRLF (Windows), LF (Linux and Mac) or CR (old Mac). The exact pattern is below the table. No other character ends a line |
+| LIST-2 | Line numbers are physical: they start at 1 and count blank lines |
+| LIST-3 | Keep each entry's original text exactly as entered, without its line ending |
+| LIST-4 | A line is blank if the existing `normalize()` returns empty text for it. There is no separate rule. Blank lines are skipped **before** looking for duplicates, so empty text is never used to compare entries |
+
+The splitting pattern. `\r\n` comes first, so that CRLF counts as one line ending, not two:
+
+```js
+/\r\n|\r|\n/
+```
+
+**What `normalize()` removes, checked on 29 December 2026:** all 25 characters JavaScript counts as whitespace, all 65 control characters, and the 43 invisible formatting characters up to U+FFFF. **It does not remove every character that looks empty.** For example, a line with only a Braille blank (U+2800) or a Hangul filler (U+3164) is not blank, and is reported as "Not recognised".
+
+**Checking entries**
+
+| ID | Rule |
+|---|---|
+| LIST-5 | Check every entry that is not blank with the existing `checkIdentifier()`, and keep its result unchanged. One invalid entry never stops the others. Results stay in the submitted order |
+| LIST-6 | Two entries are duplicates if their **normalized** values are the same. Every duplicate points to the first occurrence, not the previous one. Invalid duplicates are marked too. `AAA0565` and `AAA-0565` are not duplicates |
+
+**Choosing lookups**
+
+| ID | Rule |
+|---|---|
+| LIST-7 | Only different, valid, normalized identifiers count towards the limit of 25 (IN-11). CINs and LLPINs share the limit. Invalid entries and duplicates never use a place |
+| LIST-8 | Each entry has one lookup status, from the table below. A valid entry past the limit is still valid and decoded |
+| LIST-9 | `identifiersToLookUp` contains **normalized text values**, each exactly once, in the order they first appeared, and never more than 25 |
+
+| Entry | `lookup` | In `identifiersToLookUp`? |
+|---|---|---|
+| Invalid, whether first or duplicate | `none` | No |
+| Valid, first occurrence, among the first 25 | `needed` | Yes, once |
+| Valid, first occurrence, after the first 25 | `limit_reached` | No |
+| Valid duplicate | Same as its first occurrence | No, it shares the first one's lookup |
+
+`limit_reached` is shown to the user as "Register not checked — lookup limit reached" (IN-16).
+
+**Inputs and whole-list errors**
+
+The checks run in this order, and the first problem stops the rest:
+
+| Order | ID | Check | If it fails |
+|---|---|---|---|
+| 1 | LIST-12 | `currentYear` is a whole number | Throws a `TypeError`, whatever the text is, even if it is empty. This is a mistake in our own code, not a user error. It is the same rule as in `checkIdentifier()` |
+| 2 | LIST-11 | The input is text | Error `NOT_TEXT`. Never convert it to text |
+| 3 | LIST-10 | `text.length` is at most 50,000, checked **before** splitting. Line endings count, and CRLF counts as 2. Exactly 50,000 is accepted | Error `INPUT_TOO_LONG` |
+| 4 | IN-2 | At least one line is not blank | Error `EMPTY_INPUT` |
+
+`text.length` counts most characters as 1, but emoji and some rare characters as 2 or more.
+
+**The result (LIST-13)** always has the same three parts:
+
+| Part | Normally | After a whole-list error |
+|---|---|---|
+| `error` | `null` | `{ code, message }` |
+| `entries` | One result for each line that is not blank | `[]` |
+| `identifiersToLookUp` | As in LIST-9 | `[]` |
+
+Each entry has `line`, `sameAsLine` (the first occurrence's line, or `null`) and `lookup`, plus everything `checkIdentifier()` returns: `kind`, `original`, `normalized`, `valid`, `errors`, `warnings` and `decoded`. Problems with one entry stay in that entry's `errors`, never in the whole-list `error`.
 
 ### Why lookups are limited to 25 (IN-11)
 
@@ -360,10 +434,13 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 
 ### Input messages
 
-| Situation | Message |
-|---|---|
-| Empty input | Enter at least one CIN or LLPIN, one per line. |
-| Input too large | This text is too long to check. The limit is 50,000 characters. |
+These are about the whole input, not one entry (section 3.1).
+
+| Situation | Code | Message |
+|---|---|---|
+| Empty input | `EMPTY_INPUT` | Enter at least one CIN or LLPIN, one per line. |
+| Input too large | `INPUT_TOO_LONG` | This text is too long to check. The limit is 50,000 characters. |
+| Input is not text | `NOT_TEXT` | This input is not text, so it cannot be checked. |
 
 ### Error messages
 
@@ -459,7 +536,7 @@ The values shown in quotes, and the suggested corrections, always come from the 
 |---|---|---|---|
 | REL-1 | MUST | Validation and all decoded details work fully when the API is down, slow, blocked or not set up | [A] for the core, [D] |
 | REL-2 | MUST | The user sees validation results without waiting for lookups to finish | [R 11.13] |
-| REL-3 | SHOULD | **Target, not a guarantee:** validate 500 identifiers within 1 second. This covers local validation only and is measured separately from lookups | [D] |
+| REL-3 | SHOULD | **Target, not a guarantee:** validate 500 identifiers within 1 second. This covers local validation only and is measured separately from lookups. Report it as a benchmark, never as a pass-or-fail unit test, because computers differ in speed | [D] |
 | REL-4 | MUST | One failed lookup does not affect other results | [D] |
 | REL-5 | MUST | The backend runs in an Indian region, and a real lookup from the host succeeds before the lookup feature is relied on | [R 10.8, 11.15] |
 | REL-6 | Deferred | Reusing recent answers (caching) waits until the core application works | [D] |
@@ -489,8 +566,8 @@ The values shown in quotes, and the suggested corrections, always come from the 
 
 | # | Test | Expected result |
 |---|---|---|
-| T1 | Empty box, or only spaces and blank lines | "Enter at least one…" message. No lookup |
-| T2 | `L17110MH1973PLC019786`, blank line, `AAA-0565` | Two results, in that order |
+| T1 | Empty box, or only spaces and blank lines | `EMPTY_INPUT`: "Enter at least one…" message. No lookup |
+| T2 | `L17110MH1973PLC019786`, blank line, `AAA-0565` | Two results, in that order, for lines 1 and 3 |
 | T3 | `  l17110mh1973plc019786  ` | Valid. The original entry is still shown as typed |
 | T4 | The same CIN three times, once in lowercase | Three results, each showing its original text. Two are marked as repeats. One lookup |
 | T5 | 25 different valid identifiers | All validated and looked up |
@@ -498,9 +575,34 @@ The values shown in quotes, and the suggested corrections, always come from the 
 | T7 | 30 lines containing only 20 different valid identifiers | 30 results, 20 lookups, none marked "not checked" |
 | T8 | One line of 5,000 characters, plus a valid CIN | First is "too long" and shortened on screen. The CIN is processed |
 | T56 | 10 invalid entries, then 25 valid ones | All 25 valid ones are looked up |
-| T57 | More than 50,000 characters | Clear message. Text kept |
-| T58 | Time the validation of 500 identifiers, without lookups | Under 1 second. Report the measured time. Missing the target does not block release |
+| T57 | More than 50,000 characters | `INPUT_TOO_LONG`, with a clear message. Text kept |
+| T58 | **Benchmark, run separately from the unit tests:** time the validation of 500 identifiers, without lookups | Target: under 1 second. Report the measured time. Missing the target does not block release |
 | T9 | `<b>test</b>` | Shown exactly as typed, not as bold text |
+
+**Whole list (section 3.1).** These run without the API:
+
+| # | Test | Expected result |
+|---|---|---|
+| T67 | Windows, Linux, old Mac and mixed line endings | The same entries and line numbers. No line ending is left in the original text |
+| T68 | Blank lines at the start, in the middle and at the end | Skipped. Later line numbers are still correct |
+| T69 | (a) Lines with only spaces, tabs or characters that `normalize()` removes. (b) A line with only U+2800 (Braille blank), and a line with only U+3164 (Hangul filler) | (a) Blank, so skipped. (b) **Not** blank and never skipped, because `normalize()` keeps these characters. Each is an entry checked by `checkIdentifier()`, and is invalid with `NOT_RECOGNISED` |
+| T70 | A CIN, an LLPIN, a foreign number and unrecognised text | Four results in order. Each matches `checkIdentifier()` for that line, and one bad entry does not affect the others |
+| T71 | 24, 25 and 26 different valid identifiers | 24, 25 and 25 to look up. Only line 26 of the last list is `limit_reached`, and it is still valid and decoded |
+| T72 | 26 different valid identifiers, then the 26th and the 3rd again | Line 27 is `limit_reached`, the same as line 26. Line 28 is `needed`, the same as line 3 |
+| T73 | 25 different valid identifiers, the 1st again, then a new one | The duplicate uses no place. Line 27 is `limit_reached` |
+| T74 | The same CIN 25 times, then 25 different ones | 25 to look up. Only line 50 is `limit_reached` |
+| T75 | 25 valid identifiers, the same invalid entry twice, then a new valid one | Both invalid entries are `none`, and the second is marked as a duplicate. Line 28 is `limit_reached` |
+| T76 | 26 different valid identifiers, then the 25th and 26th in lowercase with outer spaces | Line 27 is `needed`, the same as line 25. Line 28 is `limit_reached`, the same as line 26 |
+| T77 | 25 CINs, then an LLPIN | The LLPIN is `limit_reached`, because the limit is shared |
+| T78 | 24 valid CINs, one valid CIN with a warning, then another valid CIN | The CIN with a warning is `needed`. Line 26 is `limit_reached` |
+| T79 | The same entry four times, written differently | Lines 2 to 4 all point to line 1. Each keeps its own line number and original text |
+| T80 | `AAA0565` and `AAA-0565` | Not duplicates |
+| T81 | Every list in T70 to T80 | `identifiersToLookUp` has no repeats, never more than 25, keeps first-occurrence order, and matches the different identifiers marked `needed`. Every duplicate has the same `lookup` as its first occurrence |
+| T82 | Exactly 50,000 and 50,001 characters, with and without CRLF | 50,000 is accepted and 50,001 is `INPUT_TOO_LONG`. CRLF counts as 2 |
+| T83 | 50,001 spaces | `INPUT_TOO_LONG`, not `EMPTY_INPUT` |
+| T84 | `null`, `undefined`, a number, a list and an object as the whole input, **always with a valid `currentYear`**. The year is checked first, so a bad year would throw a `TypeError` before the input is looked at | `NOT_TEXT`, without crashing. Nothing is converted to text |
+| T85 | `currentYear` missing or not a whole number, with non-empty input **and** with empty input | Throws a `TypeError` both times |
+| T86 | Every whole-list error | `entries` and `identifiersToLookUp` are both empty lists |
 
 ### 14.2 Validation without the API
 
@@ -738,7 +840,7 @@ Every requirement in the original assignment:
 
 | Original wording | Covered by | Tests |
 |---|---|---|
-| "pastes a list of CINs and LLPINs, one per line" | IN-1, IN-10 | T2, T5, T6 |
+| "pastes a list of CINs and LLPINs, one per line" | IN-1, IN-10, section 3.1 | T2, T5, T6, T67–T81 |
 | "Valid or not (and if not, exactly what is wrong)" | VAL-1, CIN-9, LLP-7, sections 4, 5 and 10 | T10–T22, T63–T66 |
 | "Company or LLP" | OUT-8 | T47, T48 |
 | "Listed or unlisted" | Section 8 | T23–T25 |
@@ -751,7 +853,7 @@ Every requirement in the original assignment:
 | "clear and pleasant … the first time, with no instructions" | DES-1 | T55 |
 | "Layout, typography, spacing and colour" | DES-2 | T45, T55 |
 | "on a phone as well as on a laptop" | MOB-1 to MOB-6 | T45, T46 |
-| "when the input is empty, wrong, or very long" | IN-2, IN-10 to IN-13, IN-16, DES-3 | T1, T6, T8, T10–T22, T57 |
+| "when the input is empty, wrong, or very long" | IN-2, IN-10 to IN-13, IN-16, DES-3, section 3.1 | T1, T6, T8, T10–T22, T57, T82–T86 |
 | "open for anyone, without signing in" | DEL-2 | T49 |
 | "A public GitHub link, with all your code pushed" | DEL-3 | T50 |
 | "Every conversation you had with AI for this task, unedited" | DEL-4, DEL-6 | T51 |
