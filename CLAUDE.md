@@ -42,7 +42,12 @@ We also keep Markdown documentation in `docs/`. This is our choice, not an assig
 - **Requirements:** approved (29 December 2026) and checked against the original assignment. See `docs/requirements.md`; how to export the chats is still open (section 16.1). Where that file and this one disagree, follow that file.
 - **Build order:** core page, then an early hosting test with one real lookup, then register integration, then final deployment.
 - **Architecture and tech stack:** approved (29 December 2026). See `docs/architecture.md`.
-- **Do not write application code until the developer has reviewed the initial file structure.**
+- **Implementation:** the validation rules are built in four phases. Do not start one until the developer has approved the previous one.
+  - **A. One CIN:** complete. `checkCin()` in `public/js/identifiers.js` finds format errors and decodes listing, state, year and type. Future, very old and unknown values stay valid, and have no warnings yet.
+  - **B. Warnings:** not started.
+  - **C. LLPINs and unrecognised text:** not started.
+  - **D. Whole list** (blank lines, repeats, limits): not started.
+- **Tests:** run `npm test`. There are no dependencies to install.
 
 Update this section when the phase changes.
 
@@ -80,6 +85,11 @@ Act as a senior software engineer and technical collaborator.
 |---|---|
 | `docs/` | Research with sources, requirements, architecture decisions |
 | `ai-chats/` | Complete, unedited AI conversation logs |
-| `src/` | Application code, including validation logic |
-| `public/` | Files sent to the browser as they are (HTML, CSS, images) |
+| `public/` | Files sent to the browser as they are. Never put secrets here |
+| `public/js/` | Page code, and the validation rules shared by the browser and the backend |
+| `api/` | The backend function that receives lookup requests |
+| `src/` | Backend-only code that talks to data.gov.in and uses the API key |
+| `scripts/` | Tools for running the application locally |
 | `tests/` | Automated tests, mainly for validation rules |
+
+Folders are created when their phase starts. `docs/architecture.md` lists the planned files.

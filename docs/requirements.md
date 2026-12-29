@@ -121,6 +121,7 @@ Section 13 lists what is out of scope.
 | IN-13 | MUST | If the input is longer than 50,000 characters (about 2,200 CINs), process nothing, explain why and keep the text | [A] "very long" input, limit [D] |
 | IN-14 | MUST | One bad entry must not stop the others from being processed | [D] |
 | IN-15 | MUST | Enforce all limits on the backend, even if the page also checks them | [D] |
+| IN-17 | MUST | An entry that is not text, such as a number, list or empty value (`null`), is invalid with the error `NOT_TEXT`. Never convert it to text, and never crash. This can only happen when someone skips our page and calls the backend directly | [D] |
 
 ### Why lookups are limited to 25 (IN-11)
 
@@ -163,6 +164,8 @@ All are MUST. Source: [A] "exactly what is wrong", [R 2.1, 10.2] for the rules.
 
 ### 4.2 Warnings
 
+These are built in Phase B. Phase A already accepts these CINs as valid.
+
 | ID | Condition | Warning code | Source |
 |---|---|---|---|
 | CIN-12 | State code is not in table 4.3 | `UNKNOWN_STATE_CODE` | [D] |
@@ -174,6 +177,7 @@ All are MUST.
 
 - **CIN-16 (MUST) [D]** Warnings never make an identifier invalid and never prevent a lookup.
 - **CIN-17 (MUST) [D]** "Future" is judged using the current year **in India (IST)**. Servers often use UTC, which is 5½ hours behind. Without this rule, new CINs would get a false warning in the first hours of 2027.
+- **CIN-18 (MUST) [D]** Every CIN with a valid format keeps its decoded year as a number, including future years such as 2099 and very old ones such as 1073. The warning explains the problem. The year is never hidden or changed.
 - **1850 is an assumption.** The oldest CIN year in our sample is 1905 [R 2.5]. The limit is only meant to catch impossible years.
 
 ### 4.3 Known state codes
@@ -194,7 +198,10 @@ All are MUST.
 | GJ | Gujarat | MP | Madhya Pradesh | WB, WR | West Bengal |
 | | | MZ | Mizoram | | |
 
-Source: [R 2.3, 11.12]. `CG` is excluded because it is unconfirmed, so it gives a warning.
+Source: [R 2.3, 11.12].
+
+- **`CT` is supported, but not officially confirmed.** A real listed company from Raipur uses it in its CIN, `L27106CT1999PLC013756` [R 11.11], and a published secondary list agrees [R 2.3]. We found no official MCA list of state codes.
+- **`CG` is treated as unknown.** Only one published list gives it, so it gives a warning and no state is shown.
 
 ### 4.4 Known company type codes
 
@@ -206,7 +213,9 @@ Source: [R 2.3, 11.12]. `CG` is excluded because it is unconfirmed, so it gives 
 | NPL | Not-for-profit (Section 8) company | GAT | Private guarantee and association company |
 | GOI | Union government company | ULT | Private company with unlimited liability |
 
-Source: [R 2.4]. The meaning of `NPL` comes from secondary sources only.
+Source: [R 2.4].
+
+**`NPL` (MUST) [D]:** the code appears in the register, but its meaning comes from secondary sources only. Whenever the meaning is shown, also show this note: "This meaning comes from secondary sources, not from official data."
 
 `ULL`, `FLC` and `PLN` have unconfirmed meanings, so they give a warning and **no meaning is shown**.
 
@@ -299,7 +308,7 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | 3 | Company or LLP | Company | Company | LLP | LLP |
 | 4 | Listed/unlisted | Register | Decoded | Not applicable to LLPs | Not applicable to LLPs |
 | 5 | State | Register | Decoded, if the code is known | Register | Not available |
-| 6 | Year of incorporation | Register | Decoded, if the year is possible | Register | Not available |
+| 6 | Year of incorporation | Register | Decoded, with a warning if it is in the future or before 1850 | Register | Not available |
 | 7 | Company type | Register, plus decoded type | Decoded, if the code is known | LLP | LLP |
 | + | Name | Register | Not available | Register | Not available |
 | + | Status, such as Active or Strike Off | Register | Not available | Register | Not available |
@@ -314,7 +323,7 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | OUT-2 | MUST | If a register value is blank or impossible, use the decoded value, labelled as decoded. If there is none, show "Not available" | [D] |
 | OUT-3 | MUST | If the register and the CIN disagree on listing status, state or year, show the register value and a note giving the CIN's value | [R 7], note [D] |
 | OUT-4 | MUST | For companies, show the register's class and the decoded type together. They describe different things: a Section 8 company may be class "Private" but type "Not-for-profit" | [D] |
-| OUT-5 | MUST | Do not show a register date that is not real, is in the future, or is before 1850. Keep the year decoded from the CIN if it is possible, and explain: "The register's date is not usable, so this year comes from the CIN" | [R 11.14], [D] |
+| OUT-5 | MUST | Do not show a register date that is not real, is in the future, or is before 1850. Show the year decoded from the CIN, with its warning if it has one (CIN-18), and explain: "The register's date is not usable, so this year comes from the CIN" | [R 11.14], [D] |
 | OUT-6 | MUST | Show modern state names. For example, `orissa` becomes Odisha, `chattisgarh` becomes Chhattisgarh, `pondicherry` becomes Puducherry | [R 4.2] |
 | OUT-7 | MUST | Do not use `CompanyIndian/Foreign Company`, which has inconsistent values | [R 11.4] |
 | OUT-8 | MUST | Work out "Company or LLP" from the identifier's format, so it is available without a lookup | [A], method [R 3] |
@@ -365,6 +374,7 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | `MULTIPLE_ON_LINE` | Enter one identifier per line, without commas or semicolons. |
 | `FOREIGN_NOT_SUPPORTED` | This looks like a foreign company number, which this tool does not support. |
 | `NOT_RECOGNISED` | This does not look like a CIN (21 characters) or an LLPIN (such as AAA-1234). |
+| `NOT_TEXT` | This entry is not text, so it cannot be checked. |
 
 **UX-2 (SHOULD) [D]** If the letter `O` or `I` appears where a digit is needed, add: "Did you mean the number 0?" or "…1?"
 
@@ -489,13 +499,17 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | T13 | `L17110 MH1973PLC019786` | `CIN_LENGTH` and `CIN_CHARACTERS` |
 | T14 | `U74999XX2020PTC123456` | Valid, with an unknown state warning |
 | T15 | `U74999DL2020XYZ123456` | Valid, with an unknown type warning |
-| T16 | `U74999DL2099PTC123456` | Valid, with a future year warning |
+| T16 | `U74999DL2099PTC123456` | Valid. Year 2099 is kept, with a future year warning |
+| T62 | `U74999DL1073PTC123456` | Valid. Year 1073 is kept, with a very old year warning |
 | T17 | A CIN from 2027, at 1:00 AM IST on 1 January 2027 | No future year warning |
 | T18 | `AAA0565` | `LLPIN_HYPHEN`, suggesting `AAA-0565` |
 | T19 | `AAA–0565` with a long dash | `LLPIN_HYPHEN` |
 | T20 | `AA-0565`, `AAA-056`, `AAA-O565` | `LLPIN_FORMAT` for each |
 | T21 | `hello` and `F06315` | "Not recognised" and "foreign company" |
 | T22 | `L17110MH1973PLC019786, AAA-0565` on one line | `MULTIPLE_ON_LINE` |
+| T59 | `null`, a number, a list or an object, passed directly to the validation code | `NOT_TEXT`, without crashing. A list holding a valid CIN is also invalid |
+| T60 | State codes `CT` and `CG` | Both valid. `CT` is Chhattisgarh. `CG` has no state name, and gives an unknown state warning |
+| T61 | `U74999DL2020NPL123456` | Not-for-profit (Section 8) company, always with the note about its source |
 
 ### 14.3 Lookups with the real API
 
@@ -507,9 +521,9 @@ Expected results come from our tests on 29 December 2026. They may change when t
 | T24 | `AAA-0565` | Found: Terra Nova Supply Services LLP, Haryana, 2010. Listing "Not applicable". **Not** marked as missing details |
 | T25 | `U99999MH2020PTC999999` | Not found. Decoded: Unlisted, Maharashtra, 2020, Private limited |
 | T26 | `ZZZ-9999` | Not found. Name, state and year "Not available" |
-| T27 | `L27106CT1999PLC013756` | Not found, although the company is real. Wording does not suggest otherwise |
+| T27 | `L27106CT1999PLC013756` | Not found, although the company is real. Wording does not suggest otherwise. State is still decoded as Chhattisgarh |
 | T28 | `U14107ML2006PTC008239` | Found. Year 2008 from the register, with a note that the CIN says 2006 |
-| T29 | `U99999DL9999PLC905030` | Found with missing details and a future year warning. Year "Not available" |
+| T29 | `U99999DL9999PLC905030` | Found with missing details. Year 9999 is decoded from the CIN, with a future year warning and a note that the register's date is not usable |
 
 **T23 also protects against a hidden bug.** A misspelled filter name makes the API return an empty list, which looks the same as "not found" [R 11.7].
 
@@ -674,7 +688,8 @@ The developer approved all 46 proposals on 29 December 2026, with the conditions
 
 1. Does the API work from a free host with servers in India? (REL-5)
 2. What exact attribution text does the open data licence require? (DATA-7)
-3. What do `ULL`, `FLC` and `PLN` officially mean, and is `CG` a real state code?
+3. What do `ULL`, `FLC` and `PLN` officially mean?
+4. Is there an official MCA list of state codes, to confirm `CT` and settle `CG`?
 
 ## 17. Where the assignment and research conflict
 
@@ -710,9 +725,9 @@ Every requirement in the original assignment:
 | "Valid or not (and if not, exactly what is wrong)" | VAL-1, CIN-9, sections 4, 5 and 10 | T10–T22 |
 | "Company or LLP" | OUT-8 | T47, T48 |
 | "Listed or unlisted" | Section 8 | T23–T25 |
-| "State" | Section 8, table 4.3 | T14, T23–T26 |
-| "Year of incorporation" | Section 8 | T16, T23–T29 |
-| "Company type (public, private, one-person company, government company, …)" | OUT-4, table 4.4 | T15, T23, T25 |
+| "State" | Section 8, table 4.3 | T14, T23–T26, T60 |
+| "Year of incorporation" | Section 8, CIN-18 | T16, T23–T29, T62 |
+| "Company type (public, private, one-person company, government company, …)" | OUT-4, table 4.4 | T15, T23, T25, T61 |
 | "Research the CIN format yourself" | research.md | n/a |
 | "any free host" | DEL-1 | T43 |
 | "as if it were going live on filesure.in tomorrow, for CAs, lawyers and business owners" | DES-2 | T55 |

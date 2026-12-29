@@ -1,0 +1,13 @@
+{
+  "name": "cin-checker",
+  "version": "0.1.0",
+  "description": "Validates and explains Indian company (CIN) and LLP (LLPIN) numbers",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
