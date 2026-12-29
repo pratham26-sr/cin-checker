@@ -3,11 +3,12 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { checkCin, normalize } from "../public/js/identifiers.js";
+import { checkCin, currentYearInIndia, normalize } from "../public/js/identifiers.js";
 
 const YEAR = 2026; // a fixed "current year", so these tests never expire
 
 const errorCodes = (text) => checkCin(text, YEAR).errors.map((error) => error.code);
+const warningCodes = (text, year = YEAR) => checkCin(text, year).warnings.map((warning) => warning.code);
 const onlyMessage = (text) => {
   const { errors } = checkCin(text, YEAR);
   assert.equal(errors.length, 1);
@@ -21,6 +22,7 @@ describe("valid CINs", () => {
       normalized: "L17110MH1973PLC019786",
       valid: true,
       errors: [],
+      warnings: [],
       decoded: {
         entity: "Company",
         listing: "Listed",
@@ -93,6 +95,7 @@ describe("T59: input that is not text", () => {
       assert.equal(result.normalized, "");
       assert.equal(result.valid, false);
       assert.equal(result.decoded, null);
+      assert.deepEqual(result.warnings, []);
       assert.deepEqual(result.errors, [
         { code: "NOT_TEXT", message: "This entry is not text, so it cannot be checked." },
       ]);
@@ -197,7 +200,7 @@ describe("details we cannot confirm", () => {
     });
   });
 
-  test("a future year is valid and keeps its value (the warning comes in phase B)", () => {
+  test("a future year is valid and keeps its value", () => {
     for (const year of [2026, 2027, 9999]) {
       const result = checkCin(`U74999DL${year}PTC123456`, 2026);
       assert.equal(result.valid, true);
@@ -206,7 +209,7 @@ describe("details we cannot confirm", () => {
     }
   });
 
-  test("a very old year is still valid (the 1850 warning comes in phase B)", () => {
+  test("a very old year is valid and keeps its value", () => {
     const result = checkCin("U74999DL1073PTC123456", YEAR);
     assert.equal(result.valid, true);
     assert.equal(result.decoded.year.value, 1073);
@@ -214,5 +217,132 @@ describe("details we cannot confirm", () => {
 
   test("forgetting the current year is a programming mistake, so it throws", () => {
     assert.throws(() => checkCin("L17110MH1973PLC019786"), TypeError);
+  });
+});
+
+describe("warnings", () => {
+  const cases = [
+    [
+      "T14: unknown state",
+      "U74999XX2020PTC123456",
+      "UNKNOWN_STATE_CODE",
+      'State code "XX" is not in our list. It may be new, so this does not make the CIN invalid.',
+    ],
+    [
+      "T15: unknown type",
+      "U74999DL2020XYZ123456",
+      "UNKNOWN_TYPE_CODE",
+      'We do not have a confirmed meaning for company type "XYZ". This does not make the CIN invalid.',
+    ],
+    [
+      "T16: future year",
+      "U74999DL2099PTC123456",
+      "FUTURE_YEAR",
+      "The year 2099 is in the future. Check for a typing mistake.",
+    ],
+    [
+      "T62: very old year",
+      "U74999DL1073PTC123456",
+      "VERY_OLD_YEAR",
+      "The year 1073 is unusually early. Check for a typing mistake.",
+    ],
+  ];
+  for (const [name, cin, code, message] of cases) {
+    test(`${name} warns, but stays valid with no errors`, () => {
+      const result = checkCin(cin, YEAR);
+      assert.deepEqual(result.warnings, [{ code, message }]);
+      assert.equal(result.valid, true);
+      assert.deepEqual(result.errors, []);
+      assert.notEqual(result.decoded, null);
+    });
+  }
+
+  test("codes with an unconfirmed meaning also warn", () => {
+    assert.deepEqual(warningCodes("U74999CG2020PTC123456"), ["UNKNOWN_STATE_CODE"]);
+    for (const code of ["ULL", "FLC", "PLN"]) {
+      assert.deepEqual(warningCodes(`U74999DL2020${code}123456`), ["UNKNOWN_TYPE_CODE"]);
+    }
+  });
+
+  test("several warnings appear in the order of the CIN, and nothing decoded is lost", () => {
+    const result = checkCin("U74999XX9999XYZ123456", YEAR);
+    assert.deepEqual(warningCodes("U74999XX9999XYZ123456"), ["UNKNOWN_STATE_CODE", "FUTURE_YEAR", "UNKNOWN_TYPE_CODE"]);
+    assert.equal(result.valid, true);
+    assert.deepEqual(result.decoded, {
+      entity: "Company",
+      listing: "Unlisted",
+      state: { code: "XX", name: null },
+      year: { code: "9999", value: 9999 },
+      type: { code: "XYZ", meaning: null, note: null },
+    });
+  });
+
+  test("ordinary CINs have no warnings, including CT and NPL", () => {
+    for (const cin of ["L17110MH1973PLC019786", "L27106CT1999PLC013756", "U74999DL2020NPL123456"]) {
+      assert.deepEqual(warningCodes(cin), []);
+    }
+  });
+
+  test("1850 and the current year are fine, but one year outside either warns", () => {
+    assert.deepEqual(warningCodes("U74999DL1849PTC123456"), ["VERY_OLD_YEAR"]);
+    assert.deepEqual(warningCodes("U74999DL1850PTC123456"), []);
+    assert.deepEqual(warningCodes("U74999DL2026PTC123456"), []);
+    assert.deepEqual(warningCodes("U74999DL2027PTC123456"), ["FUTURE_YEAR"]);
+  });
+
+  test("year 0000 warns and is shown in full", () => {
+    const { warnings } = checkCin("U74999DL0000PTC123456", YEAR);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].message, /^The year 0000 is unusually early/);
+  });
+
+  test("an invalid CIN has errors but no warnings", () => {
+    const result = checkCin("X74999XX2099XYZ123456", YEAR);
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.warnings, []);
+  });
+});
+
+describe("the current year in India", () => {
+  // Midnight in India is 18:30 UTC on the day before. "Z" means UTC.
+  const LAST_MOMENT_OF_2026 = new Date("2026-12-31T18:29:59.999Z");
+  const FIRST_MOMENT_OF_2027 = new Date("2026-12-31T18:30:00.000Z");
+
+  test("changes exactly at midnight in India", () => {
+    assert.equal(currentYearInIndia(LAST_MOMENT_OF_2026), 2026);
+    assert.equal(currentYearInIndia(FIRST_MOMENT_OF_2027), 2027);
+  });
+
+  test("gives the same answer whatever time zone the computer uses", () => {
+    const original = process.env.TZ;
+    try {
+      for (const [zone, hour] of [["America/Los_Angeles", 10], ["UTC", 18], ["Pacific/Kiritimati", 8]]) {
+        process.env.TZ = zone;
+        assert.equal(FIRST_MOMENT_OF_2027.getHours(), hour); // proves the zone really changed
+        assert.equal(currentYearInIndia(LAST_MOMENT_OF_2026), 2026);
+        assert.equal(currentYearInIndia(FIRST_MOMENT_OF_2027), 2027);
+      }
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+
+  test("T17: a 2027 CIN has no warning at 1:00 AM in India on 1 January 2027", () => {
+    const oneAm = new Date("2027-01-01T01:00:00+05:30");
+    assert.equal(oneAm.getUTCFullYear(), 2026); // it is still 2026 in UTC
+    assert.deepEqual(warningCodes("U74999DL2027PTC123456", currentYearInIndia(oneAm)), []);
+  });
+
+  test("the same CIN does warn just before midnight in India", () => {
+    const year = currentYearInIndia(LAST_MOMENT_OF_2026);
+    assert.deepEqual(warningCodes("U74999DL2027PTC123456", year), ["FUTURE_YEAR"]);
+  });
+
+  test("uses the present moment when no date is given", () => {
+    const before = currentYearInIndia(new Date());
+    const year = currentYearInIndia();
+    const after = currentYearInIndia(new Date());
+    assert.ok(year >= before && year <= after);
   });
 });

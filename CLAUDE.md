@@ -43,8 +43,8 @@ We also keep Markdown documentation in `docs/`. This is our choice, not an assig
 - **Build order:** core page, then an early hosting test with one real lookup, then register integration, then final deployment.
 - **Architecture and tech stack:** approved (29 December 2026). See `docs/architecture.md`.
 - **Implementation:** the validation rules are built in four phases. Do not start one until the developer has approved the previous one.
-  - **A. One CIN:** complete. `checkCin()` in `public/js/identifiers.js` finds format errors and decodes listing, state, year and type. Future, very old and unknown values stay valid, and have no warnings yet.
-  - **B. Warnings:** not started.
+  - **A. One CIN:** complete. `checkCin()` in `public/js/identifiers.js` finds format errors and decodes listing, state, year and type. Future, very old and unknown values stay valid.
+  - **B. Warnings:** complete. `checkCin()` also returns `warnings` for unknown state and type codes, and for future and pre-1850 years. They never affect validity. Pass it the year from `currentYearInIndia()`.
   - **C. LLPINs and unrecognised text:** not started.
   - **D. Whole list** (blank lines, repeats, limits): not started.
 - **Tests:** run `npm test`. There are no dependencies to install.

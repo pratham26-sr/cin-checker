@@ -5,6 +5,7 @@
 import { STATES, COMPANY_TYPES, TYPE_NOTES } from "./codes.js";
 
 const CIN_LENGTH = 21;
+const OLDEST_EXPECTED_YEAR = 1850; // our assumption, so it only causes a warning (CIN-15)
 
 // The sections of a CIN. Positions count from 1, as in the error messages.
 const CIN_SECTIONS = [
@@ -22,7 +23,8 @@ const SPACE_OR_INVISIBLE = /[\s\p{Cc}\p{Cf}]/u;
 // Checks one CIN. "valid" is only about the format, not whether the company exists.
 // Anything that is not text (null, a number, a list...) is invalid with NOT_TEXT.
 // It is never converted to text, because ["L17110..."] would then pass as a CIN.
-// currentYear comes from our own code, never from the user. Phase B uses it for warnings.
+// currentYear comes from our own code (see currentYearInIndia), never from the user.
+// errors make a CIN invalid. warnings only ask the user to look closer (CIN-16).
 export function checkCin(original, currentYear) {
   if (!Number.isInteger(currentYear)) {
     throw new TypeError("checkCin needs the current year as a whole number");
@@ -30,20 +32,29 @@ export function checkCin(original, currentYear) {
 
   if (typeof original !== "string") {
     const error = { code: "NOT_TEXT", message: "This entry is not text, so it cannot be checked." };
-    return { original, normalized: "", valid: false, errors: [error], decoded: null };
+    return { original, normalized: "", valid: false, errors: [error], warnings: [], decoded: null };
   }
 
   const normalized = normalize(original);
   const errors = findCinErrors(normalized);
   const valid = errors.length === 0;
+  const decoded = valid ? decodeCin(normalized) : null;
 
   return {
     original,
     normalized,
     valid,
     errors,
-    decoded: valid ? decodeCin(normalized) : null,
+    warnings: valid ? findCinWarnings(decoded, currentYear) : [],
+    decoded,
   };
+}
+
+// The year in India at a given moment (CIN-17). Never uses the computer's own time zone,
+// because a server on UTC reaches each new year 5½ hours after India does.
+export function currentYearInIndia(now = new Date()) {
+  const options = { timeZone: "Asia/Kolkata", year: "numeric" };
+  return Number(new Intl.DateTimeFormat("en-US", options).format(now));
 }
 
 // Cleans up both ends (IN-4) and capitalises a-z (IN-5). Never changes the middle (IN-7).
@@ -138,4 +149,35 @@ function decodeCin(cin) {
       note: TYPE_NOTES[typeCode] ?? null,
     },
   };
+}
+
+// Reads the decoded details and never changes them.
+function findCinWarnings({ state, year, type }, currentYear) {
+  const warnings = [];
+
+  if (state.name === null) {
+    warnings.push({
+      code: "UNKNOWN_STATE_CODE",
+      message: `State code "${state.code}" is not in our list. It may be new, so this does not make the CIN invalid.`,
+    });
+  }
+  if (year.value > currentYear) {
+    warnings.push({
+      code: "FUTURE_YEAR",
+      message: `The year ${year.code} is in the future. Check for a typing mistake.`,
+    });
+  }
+  if (year.value < OLDEST_EXPECTED_YEAR) {
+    warnings.push({
+      code: "VERY_OLD_YEAR",
+      message: `The year ${year.code} is unusually early. Check for a typing mistake.`,
+    });
+  }
+  if (type.meaning === null) {
+    warnings.push({
+      code: "UNKNOWN_TYPE_CODE",
+      message: `We do not have a confirmed meaning for company type "${type.code}". This does not make the CIN invalid.`,
+    });
+  }
+  return warnings;
 }
