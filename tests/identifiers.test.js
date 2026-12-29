@@ -3,7 +3,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { checkCin, currentYearInIndia, normalize } from "../public/js/identifiers.js";
+import { checkCin, checkIdentifier, currentYearInIndia, normalize } from "../public/js/identifiers.js";
 
 const YEAR = 2026; // a fixed "current year", so these tests never expire
 
@@ -344,5 +344,194 @@ describe("the current year in India", () => {
     const year = currentYearInIndia();
     const after = currentYearInIndia(new Date());
     assert.ok(year >= before && year <= after);
+  });
+});
+
+// ---------- Phase C: any kind of entry ----------
+
+const CIN = "L17110MH1973PLC019786";
+const check = (text) => checkIdentifier(text, YEAR);
+
+// Checks that an entry is rejected with exactly one error, and returns its message.
+const rejected = (text, kind, code) => {
+  const result = check(text);
+  assert.equal(result.kind, kind);
+  assert.equal(result.valid, false);
+  assert.equal(result.original, text);
+  assert.equal(result.decoded, null);
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.errors.map((error) => error.code), [code]);
+  return result.errors[0].message;
+};
+
+describe("checkIdentifier: CINs", () => {
+  test("gives exactly what checkCin gives, plus the kind", () => {
+    for (const text of [CIN, ` ${CIN.toLowerCase()} `, "U74999XX2099XYZ123456", "X1711OMH19A3PLC019786", "L17110MH1973PLC01978"]) {
+      assert.deepEqual(check(text), { kind: "CIN", ...checkCin(text, YEAR) });
+    }
+  });
+
+  test("checkCin's own result has no kind", () => {
+    assert.deepEqual(Object.keys(checkCin(CIN, YEAR)), ["original", "normalized", "valid", "errors", "warnings", "decoded"]);
+  });
+});
+
+describe("checkIdentifier: valid LLPINs", () => {
+  test("decodes only LLP, and nothing about state, year or listing", () => {
+    assert.deepEqual(check(" aaa-0565 "), {
+      kind: "LLPIN",
+      original: " aaa-0565 ",
+      normalized: "AAA-0565",
+      valid: true,
+      errors: [],
+      warnings: [],
+      decoded: { entity: "LLP" },
+    });
+  });
+});
+
+describe("LLPIN hyphen errors", () => {
+  const cases = [
+    ["T18: missing", "AAA0565", "The hyphen is missing. Did you mean AAA-0565?"],
+    ["T19: long dash", "AAA–0565", 'An LLPIN needs a plain hyphen (-). Found "–". Did you mean AAA-0565?'],
+    ["minus sign", "XYZ−1234", 'An LLPIN needs a plain hyphen (-). Found "−". Did you mean XYZ-1234?'],
+    ["T63: space", "AAA 0565", 'An LLPIN has a plain hyphen (-) and no spaces. Found "AAA 0565". Did you mean AAA-0565?'],
+    ["T63: spaces around it", "BCD - 9876", 'An LLPIN has a plain hyphen (-) and no spaces. Found "BCD - 9876". Did you mean BCD-9876?'],
+  ];
+  for (const [name, text, message] of cases) {
+    test(name, () => assert.equal(rejected(text, "LLPIN", "LLPIN_HYPHEN"), message));
+  }
+
+  test("T63: suggesting a correction changes neither the original nor the spaces inside", () => {
+    const result = check("  aaa 0565 ");
+    assert.equal(result.original, "  aaa 0565 ");
+    assert.equal(result.normalized, "AAA 0565");
+    assert.equal(result.valid, false);
+  });
+
+  test("a tab, a non-breaking space or many spaces are treated like a space", () => {
+    for (const text of ["AAA\t0565", "AAA\u00A00565", `AAA${" ".repeat(20)}0565`]) {
+      assert.match(rejected(text, "LLPIN", "LLPIN_HYPHEN"), /no spaces.*Did you mean AAA-0565\?$/s);
+    }
+  });
+});
+
+describe("LLPIN format errors name every wrong part", () => {
+  const FORMAT = "An LLPIN has 3 letters, a hyphen and 4 digits, such as AAA-1234. ";
+  const cases = [
+    ["T20: first part", "AA-0565", 'The first part must be 3 letters. Found "AA".'],
+    ["T20: last part", "AAA-056", 'The last part must be 4 digits. Found "056".'],
+    ["T20: letter O", "AAA-O565", 'The last part must be 4 digits. Found "O565". Did you mean the number 0 instead of the letter O?'],
+    ["letter I", "QRS-I234", 'The last part must be 4 digits. Found "I234". Did you mean the number 1 instead of the letter I?'],
+    ["first and last", "A1-23", 'The first part must be 3 letters. Found "A1". The last part must be 4 digits. Found "23".'],
+    ["all three", "AB–12X", 'The first part must be 3 letters. Found "AB". The middle must be one plain hyphen (-). Found "–". The last part must be 4 digits. Found "12X".'],
+    ["two hyphens", "AAA--0565", 'The middle must be one plain hyphen (-). Found "--".'],
+    ["a second hyphen later", "AAA-05-65", 'The last part must be 4 digits. Found "05-65".'],
+    ["a missing part", "AAA-", "The last part must be 4 digits. Found nothing."],
+    ["only a hyphen", "-", "The first part must be 3 letters. Found nothing. The last part must be 4 digits. Found nothing."],
+    ["digits from another script", "AAA-०५६५", 'The last part must be 4 digits. Found "०५६५".'],
+    ["an invisible character", "AAA\u200B-0565", 'The first part must be 3 letters. Found "AAA" with an invisible character.'],
+  ];
+  for (const [name, text, problems] of cases) {
+    test(name, () => assert.equal(rejected(text, "LLPIN", "LLPIN_FORMAT"), FORMAT + problems));
+  }
+});
+
+describe("entries that are neither a CIN nor an LLPIN", () => {
+  const ONE_PER_LINE = "Enter one identifier per line, without commas or semicolons.";
+
+  test("T22: a comma or semicolon means several identifiers", () => {
+    for (const text of [`${CIN}, AAA-0565`, `${CIN};AAA-0565`, `${CIN},`]) {
+      assert.equal(rejected(text, "UNKNOWN", "MULTIPLE_ON_LINE"), ONE_PER_LINE);
+    }
+  });
+
+  test("T64: complete identifiers separated by spaces mean several identifiers", () => {
+    for (const text of [`${CIN} AAA-0565`, `${CIN}\t${CIN}`, "AAA-0565   AAA-0566"]) {
+      assert.equal(rejected(text, "UNKNOWN", "MULTIPLE_ON_LINE"), ONE_PER_LINE);
+    }
+  });
+
+  test("one complete identifier beside other text is not several", () => {
+    assert.equal(check(`${CIN} RELIANCE`).kind, "CIN");
+    rejected("AAA-0565 Terra", "UNKNOWN", "NOT_RECOGNISED");
+  });
+
+  test("T21, T65: a foreign company number is not supported, and has no CIN errors", () => {
+    for (const text of ["F06315", " f06315 "]) {
+      assert.match(rejected(text, "FOREIGN", "FOREIGN_NOT_SUPPORTED"), /does not support/);
+    }
+  });
+
+  test("T21: other text is not recognised", () => {
+    for (const text of ["hello", "F063155", "F0631", "AAA_0565", "12345", "<b>test</b>", ""]) {
+      rejected(text, "UNKNOWN", "NOT_RECOGNISED");
+    }
+  });
+
+  test("T59: input that is not text gives NOT_TEXT", () => {
+    for (const input of [null, undefined, 565, ["AAA-0565"], { id: "AAA-0565" }]) {
+      rejected(input, "UNKNOWN", "NOT_TEXT");
+    }
+  });
+
+  test("forgetting the current year always throws, even for an LLPIN", () => {
+    assert.throws(() => checkIdentifier("AAA-0565"), TypeError);
+  });
+});
+
+describe("the 100-character limit", () => {
+  test("allows exactly 100 characters, and rejects 101", () => {
+    rejected("x".repeat(100), "UNKNOWN", "NOT_RECOGNISED");
+    assert.equal(
+      rejected("x".repeat(101), "UNKNOWN", "TOO_LONG"),
+      "This line has 101 characters, which is too long for a CIN or LLPIN.",
+    );
+  });
+
+  test("T8: shows the real length, and keeps the full original", () => {
+    assert.match(rejected("L1".repeat(2500), "UNKNOWN", "TOO_LONG"), /has 5,000 characters/);
+  });
+
+  test("does not count spaces at the ends", () => {
+    assert.equal(check(" ".repeat(200) + "AAA-0565").valid, true);
+  });
+
+  test("counts an emoji as one character", () => {
+    rejected("😀".repeat(100), "UNKNOWN", "NOT_RECOGNISED");
+  });
+});
+
+describe("T66: when several recognition rules match, the first one wins", () => {
+  const cases = [
+    ["too long, before several identifiers", `${CIN},`.repeat(5), "UNKNOWN", "TOO_LONG"],
+    ["several identifiers, before a 21-character CIN (comma)", "AAA-0565,AAA-0566,AAA", "UNKNOWN", "MULTIPLE_ON_LINE"],
+    ["several identifiers, before a 21-character CIN (spaces)", "AAA-0565     AAA-0566", "UNKNOWN", "MULTIPLE_ON_LINE"],
+    ["several identifiers, before a short LLPIN", "AAA-0565,", "UNKNOWN", "MULTIPLE_ON_LINE"],
+    ["an LLPIN with errors, before a CIN starting with L", "L12-0565", "LLPIN", "LLPIN_FORMAT"],
+    ["an LLPIN with errors, before a foreign number", "F-06315", "LLPIN", "LLPIN_FORMAT"],
+  ];
+  for (const [name, text, kind, code] of cases) {
+    test(name, () => rejected(text, kind, code));
+  }
+
+  test("21 characters is a CIN, even with a dash or spaces inside", () => {
+    assert.equal([..."L17110MH1973PLC0197-6"].length, 21);
+    assert.equal(check("L17110MH1973PLC0197-6").kind, "CIN");
+    assert.equal(check("L17110 H1973PLC019786").kind, "CIN");
+  });
+
+  test("a CIN with the wrong length is still a CIN from 18 to 24 characters", () => {
+    const text = "17110MH1973PLC019786999999";
+    const kindAt = (length) => check(text.slice(0, length)).kind;
+    assert.deepEqual([17, 18, 24, 25].map(kindAt), ["UNKNOWN", "CIN", "CIN", "UNKNOWN"]);
+    assert.equal(check("L1").kind, "CIN"); // starts like a CIN, so any length counts
+    assert.equal(check("ABCDEFGHIJKLMNOPQRST").kind, "UNKNOWN"); // 20 letters, but no digits
+    assert.equal(check("AAA-0565 Terra Nova").kind, "CIN"); // 19 characters: a known limit of this rule
+  });
+
+  test("a dash means an LLPIN up to 10 characters only", () => {
+    assert.equal(check("ABCDE-1234").kind, "LLPIN");
+    assert.equal(check("ABCDEF-1234").kind, "UNKNOWN");
   });
 });

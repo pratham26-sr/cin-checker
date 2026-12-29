@@ -45,7 +45,7 @@ We also keep Markdown documentation in `docs/`. This is our choice, not an assig
 - **Implementation:** the validation rules are built in four phases. Do not start one until the developer has approved the previous one.
   - **A. One CIN:** complete. `checkCin()` in `public/js/identifiers.js` finds format errors and decodes listing, state, year and type. Future, very old and unknown values stay valid.
   - **B. Warnings:** complete. `checkCin()` also returns `warnings` for unknown state and type codes, and for future and pre-1850 years. They never affect validity. Pass it the year from `currentYearInIndia()`.
-  - **C. LLPINs and unrecognised text:** not started.
+  - **C. LLPINs and unrecognised text:** complete. `checkIdentifier()` decides what one entry is (rules in ID-1, first match wins) and adds `kind` to the result. Use it instead of `checkCin()` for anything a user typed.
   - **D. Whole list** (blank lines, repeats, limits): not started.
 - **Tests:** run `npm test`. There are no dependencies to install.
 

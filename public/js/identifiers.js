@@ -181,3 +181,109 @@ function findCinWarnings({ state, year, type }, currentYear) {
   }
   return warnings;
 }
+
+// ---------- Any kind of entry ----------
+
+const MAX_LINE_LENGTH = 100;
+
+// \p{Pd} is every kind of dash, including the plain hyphen. U+2212 is the minus sign.
+const LLPIN = /^[A-Z]{3}-[0-9]{4}$/;
+const LLPIN_WRONG_SEPARATOR = /^([A-Z]{3})(\s*[\p{Pd}\u2212]?\s*)([0-9]{4})$/u;
+const LLPIN_PARTS = /^(.*?)(\s*[\p{Pd}\u2212][\s\p{Pd}\u2212]*)(.*)$/su;
+const ANY_DASH = /[\p{Pd}\u2212]/u;
+
+// How we decide what an entry is (ID-1). The FIRST match wins, so the order matters.
+const RECOGNITION_RULES = [
+  { type: "TOO_LONG", matches: (text, length) => length > MAX_LINE_LENGTH },
+  { type: "MULTIPLE", matches: (text) => /[,;]/.test(text) || countCompleteIdentifiers(text) > 1 },
+  { type: "LLPIN", matches: (text) => LLPIN.test(text) },
+  { type: "CIN", matches: (text, length) => length === CIN_LENGTH },
+  { type: "LLPIN", matches: (text, length) => LLPIN_WRONG_SEPARATOR.test(text) || (length <= 10 && ANY_DASH.test(text)) },
+  { type: "CIN", matches: (text, length) => /^[LU][0-9]/.test(text) || looksLikeCin(text, length) },
+  { type: "FOREIGN", matches: (text) => /^F[0-9]{5}$/.test(text) },
+];
+
+// Checks one entry of any kind. Gives the same result as checkCin, plus "kind":
+// "CIN", "LLPIN", "FOREIGN" or "UNKNOWN" (ID-3).
+export function checkIdentifier(original, currentYear) {
+  if (!Number.isInteger(currentYear)) {
+    throw new TypeError("checkIdentifier needs the current year as a whole number");
+  }
+  // checkCin already reports NOT_TEXT, so that rule stays in one place.
+  if (typeof original !== "string") return { kind: "UNKNOWN", ...checkCin(original, currentYear) };
+
+  const normalized = normalize(original);
+  const length = [...normalized].length;
+  const rule = RECOGNITION_RULES.find(({ matches }) => matches(normalized, length));
+
+  const reject = (kind, code, message) => (
+    { kind, original, normalized, valid: false, errors: [{ code, message }], warnings: [], decoded: null }
+  );
+
+  switch (rule?.type) {
+    case "CIN":
+      return { kind: "CIN", ...checkCin(original, currentYear) };
+    case "LLPIN": {
+      const error = findLlpinError(normalized);
+      if (error) return reject("LLPIN", error.code, error.message);
+      // An LLPIN contains no state, year or listing status, so we decode only this (LLP-4).
+      return { kind: "LLPIN", original, normalized, valid: true, errors: [], warnings: [], decoded: { entity: "LLP" } };
+    }
+    case "TOO_LONG":
+      return reject("UNKNOWN", "TOO_LONG",
+        `This line has ${length.toLocaleString("en-US")} characters, which is too long for a CIN or LLPIN.`);
+    case "MULTIPLE":
+      return reject("UNKNOWN", "MULTIPLE_ON_LINE", "Enter one identifier per line, without commas or semicolons.");
+    case "FOREIGN":
+      return reject("FOREIGN", "FOREIGN_NOT_SUPPORTED",
+        "This looks like a foreign company number, which this tool does not support.");
+    default:
+      return reject("UNKNOWN", "NOT_RECOGNISED",
+        "This does not look like a CIN (21 characters) or an LLPIN (such as AAA-1234).");
+  }
+}
+
+function countCompleteIdentifiers(text) {
+  const isComplete = (part) => LLPIN.test(part) || findCinErrors(part).length === 0;
+  return text.split(/\s+/).filter(isComplete).length;
+}
+
+function looksLikeCin(text, length) {
+  return length >= 18 && length <= 24 && /[A-Z]/.test(text) && /[0-9]/.test(text);
+}
+
+// Suggests a correction but never applies it (LLP-2, LLP-3, LLP-6).
+function findLlpinError(text) {
+  if (LLPIN.test(text)) return null;
+
+  const almost = text.match(LLPIN_WRONG_SEPARATOR);
+  if (!almost) return { code: "LLPIN_FORMAT", message: llpinFormatMessage(text) };
+
+  const [, letters, separator, digits] = almost;
+  let problem = `An LLPIN needs a plain hyphen (-). Found "${separator}".`;
+  if (separator === "") problem = "The hyphen is missing.";
+  if (/\s/.test(separator)) problem = `An LLPIN has a plain hyphen (-) and no spaces. Found "${text}".`;
+  return { code: "LLPIN_HYPHEN", message: `${problem} Did you mean ${letters}-${digits}?` };
+}
+
+// Names every wrong part and shows what was entered (LLP-7).
+// The text always contains a dash here, because of the recognition rules.
+function llpinFormatMessage(text) {
+  const [, first, separator, last] = text.match(LLPIN_PARTS);
+  const problems = ["An LLPIN has 3 letters, a hyphen and 4 digits, such as AAA-1234."];
+
+  if (!/^[A-Z]{3}$/.test(first)) problems.push(`The first part must be 3 letters. ${foundText(first)}`);
+  if (separator !== "-") problems.push(`The middle must be one plain hyphen (-). ${foundText(separator)}`);
+  if (!/^[0-9]{4}$/.test(last)) {
+    problems.push(`The last part must be 4 digits. ${foundText(last)}`);
+    if (last.includes("O")) problems.push("Did you mean the number 0 instead of the letter O?");
+    if (last.includes("I")) problems.push("Did you mean the number 1 instead of the letter I?");
+  }
+  return problems.join(" ");
+}
+
+function foundText(part) {
+  if (part === "") return "Found nothing.";
+  const visible = [...part].filter((character) => !INVISIBLE.test(character)).join("");
+  return `Found "${visible}"${visible === part ? "" : " with an invisible character"}.`;
+}

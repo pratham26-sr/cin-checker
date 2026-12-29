@@ -93,13 +93,19 @@ Section 13 lists what is out of scope.
 | Order | Condition | Treated as |
 |---|---|---|
 | 1 | More than 100 characters | Too long |
-| 2 | Contains a comma or semicolon | More than one identifier on a line |
+| 2 | Contains a comma or semicolon, or two or more complete identifiers separated by spaces | More than one identifier on a line |
 | 3 | 3 letters, hyphen, 4 digits | Valid LLPIN |
 | 4 | Exactly 21 characters | CIN |
-| 5 | 3 letters then 4 digits, or up to 10 characters containing any kind of dash | LLPIN with errors |
+| 5 | 3 letters then 4 digits, with nothing, spaces or any kind of dash between them. Or up to 10 characters containing any kind of dash | LLPIN with errors |
 | 6 | Starts with `L` or `U` then a digit, or is 18–24 characters with both letters and digits | CIN with errors |
 | 7 | `F` followed by 5 digits | Foreign company number, not supported |
 | 8 | Anything else | Not recognised |
+
+**The order matters**, because one entry can match several rules. For example, `AAA-0565,AAA-0566,AAA` has exactly 21 characters, but rule 2 comes before rule 4, so it is reported as several identifiers, not as a bad CIN.
+
+**ID-2 (MUST) [D]** A foreign company number is labelled "Not supported", never "Invalid format" or a CIN with errors. It is not looked up.
+
+**ID-3 (MUST) [D]** Every result says what kind of entry it is: `CIN`, `LLPIN`, `FOREIGN` or `UNKNOWN`. A mistyped CIN or LLPIN keeps its kind, so the page can say what it appears to be. `UNKNOWN` covers entries that are too long, contain several identifiers, are not text or are not recognised.
 
 ## 3. Input handling
 
@@ -227,6 +233,8 @@ Source: [R 2.4].
 | LLP-2 | MUST | If only the hyphen is missing, say so and suggest the corrected form | `LLPIN_HYPHEN` | [D] |
 | LLP-3 | MUST | If another kind of dash was used, such as `–`, say that a plain hyphen is needed | `LLPIN_HYPHEN` | [D] |
 | LLP-4 | MUST | Do not decode state, year or anything else from an LLPIN | n/a | [R 3] |
+| LLP-6 | MUST | If there are spaces in place of the hyphen, or around it, the entry is **invalid**. Say so and suggest the corrected form. Never remove the spaces automatically, and keep the original entry | `LLPIN_HYPHEN` | [D] |
+| LLP-7 | MUST | For any other LLPIN error, name **every** part that is wrong (the first part, the hyphen, the last part) and show what was actually entered | `LLPIN_FORMAT` | [A] "exactly what is wrong", [D] |
 
 ### 5.1 LLP details that need a lookup
 
@@ -285,6 +293,7 @@ Every identifier ends in exactly one state:
 | State | When | What is shown |
 |---|---|---|
 | **Invalid format** | One or more errors | Original entry and every error. No decoded values |
+| **Not supported** | A foreign company number (ID-2) | Original entry and the explanation in section 10. No lookup |
 | **Valid format, record found** | A record matched, and every applicable field has a usable value | All fields |
 | **Valid format, record found with missing details** | A record matched, but an applicable field was blank or impossible | Available fields. Missing ones are labelled |
 | **Valid format, not found in the available register** | The API answered with an empty list | Decoded CIN details, plus the explanation in section 10 |
@@ -368,13 +377,17 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | `CIN_YEAR` | Positions 9–12 (year) must be 4 digits. Found "19A3". |
 | `CIN_TYPE` | Positions 13–15 (company type) must be 3 letters. Found "P1C". |
 | `CIN_NUMBER` | Positions 16–21 (registration number) must be 6 digits. Found "01978A". |
-| `LLPIN_FORMAT` | An LLPIN has 3 letters, a hyphen and 4 digits, such as AAA-1234. |
-| `LLPIN_HYPHEN` | The hyphen is missing. Did you mean AAA-0565? |
+| `LLPIN_FORMAT` | An LLPIN has 3 letters, a hyphen and 4 digits, such as AAA-1234. The first part must be 3 letters. Found "AA". The last part must be 4 digits. Found "056". |
+| `LLPIN_HYPHEN` (missing) | The hyphen is missing. Did you mean AAA-0565? |
+| `LLPIN_HYPHEN` (another dash) | An LLPIN needs a plain hyphen (-). Found "–". Did you mean AAA-0565? |
+| `LLPIN_HYPHEN` (spaces) | An LLPIN has a plain hyphen (-) and no spaces. Found "AAA 0565". Did you mean AAA-0565? |
 | `TOO_LONG` | This line has 5,000 characters, which is too long for a CIN or LLPIN. |
 | `MULTIPLE_ON_LINE` | Enter one identifier per line, without commas or semicolons. |
 | `FOREIGN_NOT_SUPPORTED` | This looks like a foreign company number, which this tool does not support. |
 | `NOT_RECOGNISED` | This does not look like a CIN (21 characters) or an LLPIN (such as AAA-1234). |
 | `NOT_TEXT` | This entry is not text, so it cannot be checked. |
+
+The values shown in quotes, and the suggested corrections, always come from the actual entry.
 
 **UX-2 (SHOULD) [D]** If the letter `O` or `I` appears where a digit is needed, add: "Did you mean the number 0?" or "…1?"
 
@@ -504,11 +517,15 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | T17 | A CIN from 2027, at 1:00 AM IST on 1 January 2027 | No future year warning |
 | T18 | `AAA0565` | `LLPIN_HYPHEN`, suggesting `AAA-0565` |
 | T19 | `AAA–0565` with a long dash | `LLPIN_HYPHEN` |
-| T20 | `AA-0565`, `AAA-056`, `AAA-O565` | `LLPIN_FORMAT` for each |
+| T20 | `AA-0565`, `AAA-056`, `AAA-O565` | `LLPIN_FORMAT` for each, naming the part that is wrong and showing what was entered |
 | T21 | `hello` and `F06315` | "Not recognised" and "foreign company" |
 | T22 | `L17110MH1973PLC019786, AAA-0565` on one line | `MULTIPLE_ON_LINE` |
 | T59 | `null`, a number, a list or an object, passed directly to the validation code | `NOT_TEXT`, without crashing. A list holding a valid CIN is also invalid |
 | T60 | State codes `CT` and `CG` | Both valid. `CT` is Chhattisgarh. `CG` has no state name, and gives an unknown state warning |
+| T63 | `AAA 0565`, `AAA - 0565` | Invalid. `LLPIN_HYPHEN`, suggesting `AAA-0565`. The original entry is unchanged |
+| T64 | `L17110MH1973PLC019786 AAA-0565` | `MULTIPLE_ON_LINE` only |
+| T65 | `F06315` | Labelled "Not supported", with no CIN errors |
+| T66 | Entries that match several recognition rules | The first matching rule in ID-1 wins |
 | T61 | `U74999DL2020NPL123456` | Not-for-profit (Section 8) company, always with the note about its source |
 
 ### 14.3 Lookups with the real API
@@ -722,7 +739,7 @@ Every requirement in the original assignment:
 | Original wording | Covered by | Tests |
 |---|---|---|
 | "pastes a list of CINs and LLPINs, one per line" | IN-1, IN-10 | T2, T5, T6 |
-| "Valid or not (and if not, exactly what is wrong)" | VAL-1, CIN-9, sections 4, 5 and 10 | T10–T22 |
+| "Valid or not (and if not, exactly what is wrong)" | VAL-1, CIN-9, LLP-7, sections 4, 5 and 10 | T10–T22, T63–T66 |
 | "Company or LLP" | OUT-8 | T47, T48 |
 | "Listed or unlisted" | Section 8 | T23–T25 |
 | "State" | Section 8, table 4.3 | T14, T23–T26, T60 |
