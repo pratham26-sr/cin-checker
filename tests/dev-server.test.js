@@ -16,25 +16,34 @@ const SERVER_FILE = fileURLToPath(new URL("../scripts/dev-server.js", import.met
 const PAGE = "<!DOCTYPE html><p>₹ test page</p>"; // ₹ takes 3 bytes, so bytes and characters differ
 const SCRIPT = "export const test = true;";
 const SECRET = "MADE-UP SECRET";
+// Stands in for the real backend function, and sends back what it received.
+const FAKE_LOOKUP = `export async function POST(request) {
+  const body = await request.text();
+  if (body === "crash") throw new Error("${SECRET}");
+  return Response.json({ method: request.method, type: request.headers.get("content-type"), body }, { status: 202 });
+}`;
 
 let folder;
 let server;
 let port;
+let errors = ""; // what the server printed as errors
 
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "cin-checker-"));
-  for (const name of ["scripts", "public/js", "outside"]) await mkdir(join(folder, name), { recursive: true });
+  for (const name of ["scripts", "public/js", "api", "outside"]) await mkdir(join(folder, name), { recursive: true });
   await copyFile(SERVER_FILE, join(folder, "scripts/dev-server.js"));
   await writeFile(join(folder, "package.json"), '{ "type": "module" }');
   await writeFile(join(folder, "public/index.html"), PAGE);
   await writeFile(join(folder, "public/js/app.js"), SCRIPT);
+  await writeFile(join(folder, "api/lookup.js"), FAKE_LOOKUP);
   // Files outside public/ that must never be served.
   for (const name of ["secret.js", ".env", "outside/secret.js"]) await writeFile(join(folder, name), SECRET);
 
   // Windows may give the drive letter as c: or C:. The server must work with either.
   const script = join(folder, "scripts/dev-server.js").replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
-  server = spawn(process.execPath, [script], { env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(process.execPath, [script], { env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "pipe"] });
   const [output] = await once(server.stdout, "data");
+  server.stderr.on("data", (part) => { errors += part; });
   port = Number(String(output).match(/localhost:(\d+)/)[1]);
 }, { timeout: 10_000 }); // so a server that cannot start fails the tests, not hangs them
 
@@ -47,8 +56,8 @@ after(async () => {
 });
 
 // fetch() would tidy "/../" before sending it, so this sends the path exactly as given.
-async function send(method, path) {
-  const outgoing = request({ host: "127.0.0.1", port, method, path, agent: false }).end();
+async function send(method, path, content, extraHeaders = {}) {
+  const outgoing = request({ host: "127.0.0.1", port, method, path, headers: extraHeaders, agent: false }).end(content);
   const [response] = await once(outgoing, "response");
   let body = "";
   response.setEncoding("utf8");
@@ -109,6 +118,33 @@ describe("other methods", () => {
       assert.equal(body, "Method not allowed");
     });
   }
+});
+
+describe("/api/lookup", () => {
+  test("POST runs the backend function and returns its reply", async () => {
+    const { status, headers, body } = await send("POST", "/api/lookup", '{"identifiers":["₹"]}', { "Content-Type": "application/json" });
+    assert.equal(status, 202);
+    assert.equal(headers["content-type"], "application/json");
+    assert.deepEqual(JSON.parse(body), { method: "POST", type: "application/json", body: '{"identifiers":["₹"]}' });
+  });
+
+  test("other methods are refused", async () => {
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const { status, headers } = await send(method, "/api/lookup");
+      assert.equal(status, 405);
+      assert.equal(headers.allow, "POST");
+    }
+  });
+
+  test("a crash does not stop the server or show the error's text", async () => {
+    const { status, body } = await send("POST", "/api/lookup", "crash");
+    assert.equal(status, 500);
+    assert.equal(body, "Something went wrong");
+    assert.equal((await send("GET", "/")).status, 200);
+    assert.doesNotMatch(errors, new RegExp(SECRET));
+  });
+
+  test("the backend's own file is never served", () => assertNotFound("/api/lookup.js"));
 });
 
 describe("files outside public/ are never served", () => {

@@ -6,7 +6,7 @@
 import { checkIdentifier, normalize } from "./identifiers.js";
 
 const MAX_INPUT_LENGTH = 50_000; // the same number as 50000
-const MAX_LOOKUPS = 25; // different valid identifiers, not lines
+export const MAX_LOOKUPS = 25; // different valid identifiers, not lines. Shared with the backend
 
 // \r\n comes first, so that a Windows line ending counts once, not twice (LIST-1).
 const LINE_ENDING = /\r\n|\r|\n/;

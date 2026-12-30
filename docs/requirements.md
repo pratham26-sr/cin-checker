@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Approved.** One question about exporting chats is open in section 16.1. 29 December 2026 |
+| Status | **Approved.** 29 December 2026. Updated on 30 December 2026 with the developer's later decisions. Section 16.4 records what changed. One question about exporting chats is open in section 16.1 |
 | Deadline | 31 December 2026, 11:59 PM IST |
 | Based on | The original assignment, the developer's decisions, and [research.md](research.md), mainly sections 10 and 11 |
 
@@ -30,7 +30,7 @@ Checked against the original assignment on 29 December 2026. Section 18 maps eve
 | Lookup | One request to the data.gov.in API for one identifier |
 | Format validity | Whether the identifier is correctly formed. Checked without any outside data |
 | Register existence | Whether the identifier has a record in the register copy. Needs a lookup |
-| Register unavailable | The lookup failed, so we don't know whether a record exists. This is an API failure, not an answer |
+| Register unavailable | The lookup failed, so we don't know whether a record exists. This is an API failure, not an answer. A record over the size limit (SEC-9) is reported this way too, because we refuse it |
 | Register not checked | We did not try the lookup, because the submission had more than 25 different eligible identifiers. This is not a failure and not an answer |
 | Eligible | Has a valid format, so it can be looked up. Warnings don't matter |
 | Not available | The detail should exist, but we could not get it |
@@ -128,6 +128,7 @@ Section 13 lists what is out of scope.
 | IN-14 | MUST | One bad entry must not stop the others from being processed | [D] |
 | IN-15 | MUST | Enforce all limits on the backend, even if the page also checks them | [D] |
 | IN-17 | MUST | An entry that is not text, such as a number, list or empty value (`null`), is invalid with the error `NOT_TEXT`. Never convert it to text, and never crash. This can only happen when someone skips our page and calls the backend directly. LIST-11 covers a whole input that is not text | [D] |
+| IN-18 | MUST | Refuse a request to the backend that has more than **2,000 bytes**, more than **50 entries** or more than **25 different valid identifiers** (IN-11), without any lookup. Count UTF-8 bytes, not characters: `₹` is one character, but 3 bytes. This can only happen when someone skips our page, which sends about 600 bytes at most | [D] |
 
 ### 3.1 Checking a whole list (Phase D)
 
@@ -345,15 +346,18 @@ Suggested corrections are shown to the user, never applied automatically.
 | API-6 | MUST | After an HTTP 429, start no more lookups or retries for that submission. Mark that one and the remaining ones "Register unavailable", with "rate limited" as the reason | [D] |
 | API-7 | MUST | Finish all lookups in a submission within **30 seconds**. Mark unfinished ones "Register unavailable" | [D] |
 | API-8 | MUST | Use a record only if its `CIN` field exactly matches the identifier requested | [D] |
+| API-9 | MUST | Never follow a redirect (a reply that says "ask this other address instead"), because that could send the key to another site. Treat it as a connection failure | [D] |
 
 **What each API response means:**
 
 | Response | Retry once? | Result |
 |---|---|---|
 | Success with one matching record | No | Record found |
+| Success with one matching record, but its details are over the size limit (SEC-9) | No | Register unavailable, reason: record too large. No part of it is used. Log it as too large |
 | Success with an empty list | **No** | Not found in the register |
 | HTTP 429 (too many requests) | **No** | Register unavailable, reason: rate limited |
 | Timeout or connection failure | Yes | Register unavailable if the retry fails |
+| Redirect to another address | Yes, but only to data.gov.in itself | Register unavailable if the retry fails. The other address is never asked |
 | HTTP 500, 502, 503 or 504 | Yes | Register unavailable if the retry fails |
 | HTTP 400, 401 or 403, or the key is missing | No | Register unavailable. Log it as a setup problem |
 | Unreadable response, a non-matching record, or several records | No | Register unavailable. Log it as unexpected |
@@ -372,11 +376,11 @@ Every identifier ends in exactly one state:
 | **Valid format, record found with missing details** | A record matched, but an applicable field was blank or impossible | Available fields. Missing ones are labelled |
 | **Valid format, not found in the available register** | The API answered with an empty list | Decoded CIN details, plus the explanation in section 10 |
 | **Valid format, register not checked** | The limit of 25 lookups was reached | Decoded CIN details, plus "Register not checked — lookup limit reached" |
-| **Valid format, register unavailable** | The lookup failed, or was stopped by API-6 or API-7 | Decoded CIN details, plus the explanation in section 10 |
+| **Valid format, register unavailable** | The lookup failed, was stopped by API-6 or API-7, or gave a record over the size limit (SEC-9) | Decoded CIN details, plus the explanation in section 10 |
 
 - **ST-1 (MUST) [D]** While a lookup is running, show "Checking the register…". This is temporary, not a final state.
 - **ST-2 (MUST) [D]** Never mix up "not found", "unavailable" and "not checked". They mean: the API said no, the API failed, and we never asked.
-- **ST-5 (MUST) [D]** The backend reports "rate limited" separately from other failures, and the page explains it. Never turn any failure into "not found".
+- **ST-5 (MUST) [D]** The backend reports "rate limited" and "record too large" (SEC-9) separately from other failures, and the page explains each of them. For a record that is too large, never suggest trying again in a few minutes, because waiting does not make it smaller. Never turn any failure into "not found".
 - **ST-3 (MUST) [D]** Fields that do not apply to LLPs do not count as missing.
 - **ST-4 (SHOULD) [D]** Show a summary above the results, such as "30 lines: 22 found, 2 not found, 1 unavailable, 3 not checked, 2 invalid".
 
@@ -406,7 +410,7 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | OUT-2 | MUST | If a register value is blank or impossible, use the decoded value, labelled as decoded. If there is none, show "Not available" | [D] |
 | OUT-3 | MUST | If the register and the CIN disagree on listing status, state or year, show the register value and a note giving the CIN's value | [R 7], note [D] |
 | OUT-4 | MUST | For companies, show the register's class and the decoded type together. They describe different things: a Section 8 company may be class "Private" but type "Not-for-profit" | [D] |
-| OUT-5 | MUST | Do not show a register date that is not real, is in the future, or is before 1850. Show the year decoded from the CIN, with its warning if it has one (CIN-18), and explain: "The register's date is not usable, so this year comes from the CIN" | [R 11.14], [D] |
+| OUT-5 | MUST | Do not show a register date that is not real, is in the future, or is before 1850. Show the year decoded from the CIN, with its warning if it has one (CIN-18), and explain: "The register's date is not usable, so this year comes from the CIN". An LLPIN contains no year, so for an LLP show "Not available" and explain: "The register's date is not usable" | [R 11.14], [D] |
 | OUT-6 | MUST | Show modern state names. For example, `orissa` becomes Odisha, `chattisgarh` becomes Chhattisgarh, `pondicherry` becomes Puducherry | [R 4.2] |
 | OUT-7 | MUST | Do not use `CompanyIndian/Foreign Company`, which has inconsistent values | [R 11.4] |
 | OUT-8 | MUST | Work out "Company or LLP" from the identifier's format, so it is available without a lookup | [A], method [R 3] |
@@ -422,7 +426,7 @@ The assignment asks for details 1 to 7 [A]. The name and status are our addition
 | DATA-3 | MUST | Never call the data live, real-time, current or up to date | [D] |
 | DATA-4 | MUST | Never say that a company or LLP does not exist because it is absent from the register | [D] |
 | DATA-5 | MUST | Say that the register copy had registrations up to **5 August 2026 when checked on 29 December 2026** | [R 11.3] |
-| DATA-6 | SHOULD | Show the dataset's publication date only if the API's `updated_date` is a real date. Label it "Dataset published", **never** as how recent the records are. If it is no longer 13 October 2026, stop showing the date in DATA-5, because a newer copy has been published | [D] |
+| DATA-6 | SHOULD | Show the dataset's publication date only if the API's `updated_date` is a real date. Label it "Dataset published", **never** as how recent the records are. If it is no longer 13 October 2026, stop showing the date in DATA-5, because a newer copy has been published. **Not built,** which the developer accepted on 30 December 2026 (section 16.4) | [D] |
 | DATA-7 | MUST | Credit the source: Ministry of Corporate Affairs, through data.gov.in | [R 4.2] |
 | DATA-8 | SHOULD | If a CIN with state code `CT` is not found, explain that the register copy appears to have no Chhattisgarh companies | [R 11.11] |
 
@@ -449,7 +453,7 @@ These are about the whole input, not one entry (section 3.1).
 | `CIN_LENGTH` | A CIN has 21 characters. This one has 20. |
 | `CIN_CHARACTERS` | A CIN has only letters and digits. Found a space at position 7. |
 | `CIN_LISTING` | Position 1 must be L (listed) or U (unlisted). Found "X". |
-| `CIN_INDUSTRY` | Positions 2–6 (industry code) must be 5 digits. Found "1711O". |
+| `CIN_INDUSTRY` | Positions 2–6 (industry code) must be 5 digits. Found "1711O". Did you mean the number 0 instead of the letter O? |
 | `CIN_STATE` | Positions 7–8 (state code) must be 2 letters. Found "M1". |
 | `CIN_YEAR` | Positions 9–12 (year) must be 4 digits. Found "19A3". |
 | `CIN_TYPE` | Positions 13–15 (company type) must be 3 letters. Found "P1C". |
@@ -466,7 +470,7 @@ These are about the whole input, not one entry (section 3.1).
 
 The values shown in quotes, and the suggested corrections, always come from the actual entry.
 
-**UX-2 (SHOULD) [D]** If the letter `O` or `I` appears where a digit is needed, add: "Did you mean the number 0?" or "…1?"
+**UX-2 (SHOULD) [D]** If the letter `O` or `I` appears where a digit is needed, add: "Did you mean the number 0 instead of the letter O?" or "Did you mean the number 1 instead of the letter I?"
 
 ### Warning messages
 
@@ -481,21 +485,29 @@ The values shown in quotes, and the suggested corrections, always come from the 
 
 | State | Message |
 |---|---|
-| Not found | The format is valid, but this identifier is not in the register copy we use. **This does not mean the company or LLP does not exist.** The copy is not live, and some records are missing. |
-| Register unavailable | The format is valid, but we could not check the register right now. Try again in a few minutes. |
-| Register unavailable: rate limited | The format is valid, but the register is receiving too many requests right now. Try again in a few minutes. |
+| Not found | The format is valid, but this identifier is not in the register copy we use. **This does not mean the company or LLP does not exist.** It is a dated copy, and some records are missing. |
+| Register unavailable | The format is valid, but registration information could not be retrieved right now. Try again in a few minutes. |
+| Register unavailable: rate limited | The format is valid, but registration information could not be retrieved right now, because the register is receiving too many requests. Try again in a few minutes. |
+| Register unavailable: record too large | The format is valid, but the register's details for this identifier exceed this tool's size limit and cannot be displayed. Trying again will not resolve this issue. |
 | Register not checked | Register not checked — lookup limit reached. We check up to 25 identifiers at a time. Submit this one again separately to check it. |
 | Missing details | We found this record, but some details are missing from the register. |
+| Register's date not usable: company | The register's date is not usable, so this year comes from the CIN. |
+| Register's date not usable: LLP | The register's date is not usable. |
 
 ### Page behaviour
 
 - **UX-3 (MUST) [D]** Keep the user's text after submitting, so it can be corrected and sent again.
-- **UX-4 (MUST) [D]** Prevent the same submission from being sent twice while it is running.
+- **UX-4 (MUST) [D]** The page never sends a number again while its request is still open, or once it has an answer, even if the text has changed. So pressing Check again does not send a second request for the same numbers while the first is open. Changed text can be checked during a lookup, and a failed lookup can be tried again. The page remembers answers until it is closed or reloaded.
+  - **What the page cannot prevent:** after a lost connection, our backend may still be working on the request. The same numbers can then be looked up twice at once, in two ways:
+    - The browser may send the same request again by itself, without telling the page. We saw Chrome do this in a local test on 30 December 2026.
+    - If the browser reports the failure instead, the request has ended for the page, so the user can check the same numbers again.
+  - **What it can cost:** each repeat can use up to 50 more requests (25 numbers, with one retry each) of the data.gov.in limit that all visitors share (section 12). See [architecture.md](architecture.md), section 4.
 - **UX-5 (MUST) [D]** Do not rely on colour alone to show a state. The page works with a keyboard.
 - **UX-6 (MUST) [D]** Show long result lists 100 at a time, with a button for more. Always say how many are shown out of how many, such as "Showing 100 of 2,272". The summary (ST-4) counts every entry, shown or not.
 - **UX-7 (MUST) [D]** Offer a "Needs attention" filter, which shows only entries that are not valid or have a warning. It searches **every** entry, not only those already shown.
 - **UX-8 (MUST) [D]** Always make clear whether the results belong to the current text or an earlier one. When the text differs from the text last checked successfully, keep the results, but change their heading from "Results" to "Previous results" and show: "Your text has changed. Press Check to update these results." If the text is changed back exactly, undo both.
 - **UX-9 (MUST) [D]** Show a character that cannot be seen, such as U+2800, as a marked code. This is only for display: validation always uses the original text.
+- **UX-10 (MUST) [D]** If there is no answer after **35 seconds**, stop waiting, show the "Register unavailable" message and turn the Check button back on. Our backend may still be working, so do not send those numbers again until their request has ended. The page closes it after 60 seconds, so that nothing waits for ever. A late answer is still shown, but never overwrites newer results.
 
 ### Design and first use
 
@@ -533,6 +545,20 @@ The values shown in quotes, and the suggested corrections, always come from the 
 | SEC-6 | MUST | Show user input and register values as plain text, never as code the browser could run | [D] |
 | SEC-7 | MUST | Send the browser only the values it needs. Registered addresses, which may be people's homes, are not sent | [D] |
 | SEC-8 | MUST | Do not store submitted identifiers permanently | [D] |
+| SEC-9 | MUST | A reply from the backend never has more than **30,000 bytes** of JSON text, whatever was sent. The limits for its parts are below this table | [D] |
+
+**The parts of a reply (SEC-9).** All of this is MUST and [D]:
+
+| Part | Limit | Past the limit |
+|---|---|---|
+| All details from one register record, counted as the JSON text that we send | **600 bytes** | The whole record is refused. It is never cut, and no part of it is shown. The page explains this with its own message (ST-5) |
+| All explanations of mistakes together | **5,000 bytes** | A mistake that no longer fits has only its code, such as `CIN_STATE`. No mistake is left out |
+| The text of one entry that is not valid | **100 characters** | The rest becomes "…" |
+
+Which result belongs to which entry:
+
+- **An entry that is not valid** gets its own result, with its position in the request, even if the same entry was sent twice. So does a foreign company number, which is "Not supported" (ID-2).
+- **A valid identifier** is matched by the identifier itself, and its result has no position. Repeats share one result.
 
 ## 12. Performance and reliability
 
@@ -670,6 +696,16 @@ Expected results come from our tests on 29 December 2026. They may change when t
 | T36 | Every lookup hangs, with 25 identifiers | Finished within about 30 seconds |
 | T37 | Company record with an empty state | Found with missing details. State decoded and labelled |
 | T38 | 10 lookups | Never more than 3 at once |
+| T92 | data.gov.in redirects the request to another site (API-9) | The other site is never asked, so it cannot get the key. "Register unavailable" |
+| T95 | The details of a record are over the size limit (SEC-9) | Exactly one attempt. The message says that the details exceed the size limit, and does not suggest waiting. No part of the record is shown. Everything decoded from the CIN stays |
+
+**Checking again (UX-4) and waiting too long (UX-10), also simulated:**
+
+| # | Situation | Expected result |
+|---|---|---|
+| T89 | Different text is checked while a lookup is running | Only the results for the new text are shown, and the late answer does not change them |
+| T90 | The same text is checked again after some lookups failed | Only the failed ones are looked up again |
+| T91 | No answer after 35 seconds, and the user tries again | "Register unavailable", and the page can be used again. Trying again does not repeat the lookup. The late answer is shown |
 
 ### 14.5 Security and deployment
 
@@ -681,6 +717,8 @@ Expected results come from our tests on 29 December 2026. They may change when t
 | T42 | Send 26 identifiers straight to the backend, skipping the page | Never more than 25 lookups |
 | T43 | Run T23 and T24 on the **public website** | Same results as on the developer's computer |
 | T44 | Read every message on the page | Nothing says "live" or claims that a company or LLP does not exist |
+| T93 | Send 2,000 and 2,001 bytes, and 50 and 51 entries, straight to the backend (IN-18) | 2,000 bytes and 50 entries are accepted. 2,001 and 51 are refused, with no lookups |
+| T94 | Send the backend 25 valid identifiers whose records have the largest size, and 25 entries with every possible mistake (SEC-9) | At most 30,000 bytes. Each entry that is not valid has its own result, with its position and the code of every mistake. Each valid identifier has one result, without a position |
 
 ### 14.6 Mobile and output details
 
@@ -816,10 +854,66 @@ The developer approved all 46 proposals on 29 December 2026, with the conditions
 
 ### 16.3 Not yet known
 
-1. Does the API work from a free host with servers in India? (REL-5)
+1. Does the API work from a free host with servers in India? (REL-5) **Answered on 30 December 2026: yes.** Four of five test lookups from Vercel's Mumbai region succeeded, and one timed out
 2. What exact attribution text does the open data licence require? (DATA-7)
 3. What do `ULL`, `FLC` and `PLN` officially mean?
 4. Is there an official MCA list of state codes, to confirm `CT` and settle `CG`?
+
+### 16.4 What changed for the register lookup
+
+Written on 30 December 2026. **This section is only a record.** The current requirements are in the sections above, which already include every change and every limit listed here. This section adds the reasons, the developer's decisions and some details of how the application works.
+
+**Decided by the developer**
+
+| ID | First approved version, 29 December | Now |
+|---|---|---|
+| UX-4 | The same submission is not sent twice while it is running. It did not say whether changed text can be checked during a lookup | It can. The page does not send a number again while its request is open, or once it has an answer. Sharing answers between visitors is still deferred (REL-6) |
+| UX-10 | Nothing about how long the page waits | 35 seconds. The backend may still be working after that, so a number is not sent again while its request is open |
+| OUT-5 | The explanation "so this year comes from the CIN" was for every entry, but an LLPIN contains no year | An LLP shows "Not available", with a shorter explanation |
+| DATA-6 (SHOULD) | Show the dataset's publication date, and stop showing the date in DATA-5 once a newer copy is published | Not built. The page only says how far the registrations went when we checked (DATA-5). That is not a publication date, and not a promise that the data is fresh |
+| API-9 | Nothing about redirects | Never followed |
+| IN-18 | No limits for one request, apart from the 25 lookups | 2,000 bytes and 50 entries |
+| SEC-9 | No limit for the size of a reply | 30,000 bytes, with limits for its parts |
+| ST-5 | Only "rate limited" was reported separately from other failures | "Record too large" is too, and its message does not suggest waiting |
+
+On 30 December 2026 the developer accepted the stronger UX-4, and approved API-9, IN-18 and SEC-9 in principle.
+
+**Messages in section 10**
+
+| Message | First wording | Now |
+|---|---|---|
+| Not found | "The copy is not live, and some records are missing." | "It is a dated copy, and some records are missing." The first wording broke T44, which says that nothing on the page says "live" |
+| Register unavailable | "…but we could not check the register right now." | "…but registration information could not be retrieved right now." |
+| Register unavailable: rate limited | "…but the register is receiving too many requests right now." | "…but registration information could not be retrieved right now, because the register is receiving too many requests." |
+| Register unavailable: record too large | None. This message is new: it explains the size limit, and says that trying again will not resolve the issue | "The format is valid, but the register's details for this identifier exceed this tool's size limit and cannot be displayed. Trying again will not resolve this issue." |
+| A letter instead of a digit (UX-2) | "Did you mean the number 0?" or "…1?" | "Did you mean the number 0 instead of the letter O?" and the same for 1 and I. Only the wording changed, as UX-1 allows |
+
+**Why one request to the backend has these limits**
+
+| Limit | Why | If a request goes over it |
+|---|---|---|
+| 2,000 bytes (IN-18) | 50 CINs need about 1,200 | Refused, with no lookups |
+| 50 entries (IN-18) | Room for 25 valid numbers and as many mistakes or repeats. T56 has 35. Without it, a very small request could cause a very large reply | Refused, with no lookups |
+| 25 different valid numbers (IN-11, IN-18) | The limit for lookups. Our page sends the first 25 and marks the rest "Not checked" | Refused, with no lookups |
+| 100 characters in one entry (IN-12) | The same rule as on the page | Only that entry is invalid. The others continue (IN-14) |
+
+**Limits that we proposed, and the developer's decision on 30 December 2026**
+
+| Limit | What it limits | Why this number | Decision |
+|---|---|---|---|
+| 60 seconds | How long the page keeps a request open (UX-10) | Vercel stops our backend after 40, so it has normally ended by then. The exceptions are in [architecture.md](architecture.md), section 4 | Accepted |
+| 5,000 bytes | All explanations of mistakes in one reply (SEC-9) | Enough to explain 25 ordinary mistakes in full | Accepted |
+| 100 characters | How much of an entry that is not valid is repeated (SEC-9) | The longest entry that we accept (IN-12) | Accepted |
+| 600 bytes | All details from one register record (SEC-9) | Those of Reliance take 153. Its name has 27 characters, and one with 474 would still fit | Accepted as final |
+| 30,000 bytes | One reply (SEC-9) | The other limits allow at most 29,405. The calculation is in [architecture.md](architecture.md), section 5 | Accepted as final, after the largest possible reply was verified |
+
+**Where the requirements leave something open**
+
+| ID | The question | What the application does |
+|---|---|---|
+| OUT-5 | Whether a register date that is not text, such as the number 1973, is wrong or blank | Wrong, because it is not a real date. It is not shown, and the page says that the register's date is not usable. Only an empty date counts as blank |
+| OUT-3 | What to show as the CIN's value when its state code is not in our list | "The CIN indicates the state as code XX." |
+| ST-4 | The example puts format and register counts in one line | Two lines, because they answer two different questions (section 1.1) |
 
 ## 17. Where the assignment and research conflict
 

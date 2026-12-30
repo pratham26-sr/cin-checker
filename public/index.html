@@ -36,6 +36,7 @@
         <button id="example-button" class="button button-quiet" type="button">Try an example</button>
         <button id="check-button" class="button button-main" type="button">Check</button>
       </div>
+      <p class="privacy">Up to 25 valid numbers are sent through our server to data.gov.in, to look up names and other details. Nothing else you paste leaves your browser.</p>
       <noscript><p class="input-error">This page needs JavaScript. Please turn it on in your browser and reload.</p></noscript>
     </section>
 
@@ -47,6 +48,7 @@
       <h2 id="results-heading" tabindex="-1" aria-describedby="summary">Results</h2>
       <p id="summary" class="summary"></p>
       <p class="format-note">“Valid format” means the number is written correctly. It does <strong>not</strong> confirm that the company or LLP is registered.</p>
+      <p id="register-summary" class="register-summary" role="status"></p>
 
       <fieldset class="filter">
         <legend>Show</legend>
@@ -60,6 +62,7 @@
         <p id="progress" role="status"></p>
         <button id="more-button" class="button button-quiet" type="button" hidden></button>
       </div>
+      <p class="register-source">Details marked “From register” come from a dated copy of the Ministry of Corporate Affairs register, published on <a href="https://www.data.gov.in/">data.gov.in</a>. When checked on 29 December 2026, it had registrations up to 5 August 2026. Newer registrations and some older ones are missing, and details may have changed since. So “not found” does not mean that a company or LLP does not exist.</p>
     </section>
 
     <section class="anatomy" aria-labelledby="anatomy-heading">

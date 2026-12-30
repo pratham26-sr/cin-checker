@@ -4,16 +4,19 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { checkList } from "../public/js/list.js";
 import {
   filterEntries,
   getDetails,
   getNextEntries,
+  getRegister,
   getShownText,
   getStatus,
   needsAttention,
   splitInvisible,
   summarize,
+  summarizeRegister,
 } from "../public/js/results.js";
 
 const YEAR = 2026;
@@ -222,6 +225,267 @@ describe("T87: showing 100 results at a time", () => {
   test("gives nothing more after the last entry", () => {
     assert.equal(getNextEntries(check(...cins(100)), 0).length, 100);
     assert.deepEqual(getNextEntries(check(...cins(100)), 100), []);
+  });
+});
+
+describe("the register", () => {
+  const REGISTER = "From register";
+  const DECODED = "Decoded from CIN";
+  const found = (changes = {}) => ({
+    outcome: "found",
+    reason: null,
+    record: { name: "A COMPANY", status: "Active", listing: "Listed", state: "Maharashtra", year: 1973, dateIsWrong: false, companyClass: "Public", ...changes },
+  });
+  const foundLlp = (changes = {}) => found({ listing: null, companyClass: null, state: "Haryana", year: 2010, ...changes });
+  const notFound = { outcome: "not_found", reason: null, record: null };
+  const failed = { outcome: "unavailable", reason: "error", record: null };
+  const rateLimited = { outcome: "unavailable", reason: "rate_limited", record: null };
+  const tooLarge = { outcome: "unavailable", reason: "record_too_large", record: null };
+  const MISSING_DETAILS = "We found this record, but some details are missing from the register.";
+
+  const registerOf = (line, result) => getRegister(checkOne(line), result);
+  const detailWith = (line, result, label) => getDetails(checkOne(line), result).find((detail) => detail.label === label);
+  const pastLimit = (line) => check(...cins(25), line).at(-1); // the 26th different identifier
+  const bothAre = (value) => [
+    { label: "Name", value, source: null, note: null },
+    { label: "Status", value, source: null, note: null },
+  ];
+
+  describe("name and status", () => {
+    test("DATA-1: both are labelled \"From register\"", () => {
+      for (const [line, result] of [[CIN, found()], [LLPIN, foundLlp()]]) {
+        assert.deepEqual(registerOf(line, result), {
+          state: "found",
+          details: [
+            { label: "Name", value: "A COMPANY", source: REGISTER, note: null },
+            { label: "Status", value: "Active", source: REGISTER, note: null },
+          ],
+          messages: [],
+        });
+      }
+    });
+
+    test("T26, T47 and T54: both say \"Not available\" when there is no record", () => {
+      for (const line of [CIN, LLPIN]) {
+        for (const result of [notFound, failed, rateLimited, tooLarge]) {
+          assert.deepEqual(registerOf(line, result).details, bothAre("Not available"));
+        }
+      }
+    });
+
+    test("T6: both say \"Not checked\" past the limit, never \"Not available\"", () => {
+      for (const line of [CIN, LLPIN]) {
+        const { state, details, messages } = getRegister(pastLimit(line));
+        assert.equal(state, "not_checked");
+        assert.deepEqual(details, bothAre("Not checked"));
+        assert.deepEqual(messages, ["Register not checked — lookup limit reached. We check up to 25 identifiers at a time. Submit this one again separately to check it."]);
+      }
+    });
+
+    test("ST-1: while waiting, nothing is said to be missing", () => {
+      assert.deepEqual(registerOf(CIN), { state: "waiting", details: [], messages: ["Checking the register…"] });
+    });
+
+    test("a name or status that the record does not have is \"Not available\", without a source", () => {
+      const { details, messages } = registerOf(CIN, found({ name: null, status: null }));
+      assert.deepEqual(details, bothAre("Not available"));
+      assert.deepEqual(messages, [MISSING_DETAILS]);
+    });
+  });
+
+  describe("OUT-3: where the register and the CIN differ, the register's value comes first", () => {
+    const cases = [
+      ["T28: year", "U14107ML2006PTC008239", { year: 2008 }, "Year of incorporation", "2008", "The CIN indicates the year as 2006."],
+      ["state", CIN, { state: "Goa" }, "State", "Goa", "The CIN indicates the state as Maharashtra."],
+      ["listing", CIN, { listing: "Unlisted" }, "Listing", "Unlisted", "The CIN indicates the listing as Listed."],
+      ["listing, the other way round", "U14107ML2006PTC008239", { listing: "Listed" }, "Listing", "Listed", "The CIN indicates the listing as Unlisted."],
+      ["a state code we do not know", WARNED, { state: "Goa" }, "State", "Goa", "The CIN indicates the state as code XX."],
+    ];
+    for (const [name, line, changes, label, value, note] of cases) {
+      test(name, () => assert.deepEqual(detailWith(line, found(changes), label), { label, value, source: REGISTER, note }));
+    }
+
+    test("a future year in the CIN keeps its warning (CIN-18)", () => {
+      const line = "U74999DL2099PTC123456";
+      assert.equal(detailWith(line, found({ year: 2009 }), "Year of incorporation").note, "The CIN indicates the year as 2099.");
+      assert.deepEqual(checkOne(line).warnings.map((warning) => warning.code), ["FUTURE_YEAR"]);
+    });
+
+    test("the same value needs no note, however \"and\" is written", () => {
+      for (const { source, note } of getDetails(checkOne(CIN), found()).slice(1, 4)) assert.deepEqual([source, note], [REGISTER, null]);
+      const state = detailWith("U74999JK2020PTC123456", found({ state: "Jammu and Kashmir" }), "State");
+      assert.deepEqual([state.value, state.note], ["Jammu and Kashmir", null]);
+    });
+  });
+
+  test("OUT-2 and T37: a value the register does not have comes from the CIN, and is labelled so", () => {
+    const blank = found({ listing: null, state: null, year: null });
+    const values = getDetails(checkOne(CIN), blank).slice(1, 4);
+    assert.deepEqual(values.map(({ value }) => value), ["Listed", "Maharashtra", "1973"]);
+    for (const { source, note } of values) assert.deepEqual([source, note], [DECODED, null]);
+    assert.deepEqual(registerOf(CIN, blank).messages, [MISSING_DETAILS]);
+  });
+
+  describe("OUT-4: the register's class and the decoded type", () => {
+    test("both are shown, each with its own source", () => {
+      const line = "U74999DL2020NPL123456";
+      const result = found({ companyClass: "Private" });
+      const type = detailWith(line, result, "Company type");
+      assert.deepEqual([type.value, type.source], ["Not-for-profit (Section 8) company", DECODED]);
+      assert.deepEqual(detailWith(line, result, "Class in the register"), { label: "Class in the register", value: "Private", source: REGISTER, note: null });
+    });
+
+    test("both are shown when they disagree, or when the type code is not known", () => {
+      const values = (line) => [detailWith(line, found(), "Company type").value, detailWith(line, found(), "Class in the register").value];
+      assert.deepEqual(values("U74999DL2020PTC123456"), ["Private limited company", "Public"]);
+      assert.deepEqual(values("U74999DL2020PLN123456"), ["Not known (code PLN)", "Public"]);
+    });
+
+    test("a blank class is \"Not available\"", () => {
+      const { value, source, note } = detailWith(CIN, found({ companyClass: null }), "Class in the register");
+      assert.deepEqual([value, source, note], ["Not available", null, "The register does not give this."]);
+    });
+
+    test("there is no class for an LLP, or without a record", () => {
+      assert.equal(detailWith(LLPIN, foundLlp(), "Class in the register"), undefined);
+      for (const result of [undefined, notFound, failed]) assert.equal(detailWith(CIN, result, "Class in the register"), undefined);
+    });
+  });
+
+  describe("OUT-5: a register date that is not usable", () => {
+    const wrongDate = { year: null, dateIsWrong: true };
+
+    test("T29: shows the CIN's year with its warning, and explains why", () => {
+      const line = "U99999DL9999PLC905030";
+      assert.deepEqual(detailWith(line, found(wrongDate), "Year of incorporation"), {
+        label: "Year of incorporation",
+        value: "9999",
+        source: DECODED,
+        note: "The register's date is not usable, so this year comes from the CIN.",
+      });
+      assert.deepEqual(checkOne(line).warnings.map((warning) => warning.code), ["FUTURE_YEAR"]);
+      assert.deepEqual(registerOf(line, found(wrongDate)).messages, [MISSING_DETAILS]);
+    });
+
+    test("an LLP has no year to use instead", () => {
+      const { value, source, note } = detailWith(LLPIN, foundLlp(wrongDate), "Year of incorporation");
+      assert.deepEqual([value, source, note], ["Not available", null, "The register's date is not usable."]);
+    });
+
+    test("nothing about an LLP says that a detail comes from a CIN", () => {
+      for (const result of [undefined, foundLlp(), foundLlp(wrongDate), foundLlp({ year: null }), notFound, failed, tooLarge]) {
+        assert.doesNotMatch(JSON.stringify([getDetails(checkOne(LLPIN), result), registerOf(LLPIN, result)]), /\bCIN\b/);
+      }
+    });
+  });
+
+  describe("LLPs", () => {
+    test("T24: state and year come from the register, and nothing counts as missing (ST-3)", () => {
+      const [, listing, state, year] = getDetails(checkOne(LLPIN), foundLlp());
+      assert.equal(listing.value, "Not applicable to LLPs");
+      assert.deepEqual(state, { label: "State", value: "Haryana", source: REGISTER, note: null });
+      assert.deepEqual(year, { label: "Year of incorporation", value: "2010", source: REGISTER, note: null });
+      assert.deepEqual(registerOf(LLPIN, foundLlp()).messages, []);
+      assert.equal(detailWith(LLPIN, foundLlp({ state: null }), "State").note, "The register does not give this.");
+    });
+
+    test("T26 and T47: without a record, state and year stay \"Not available\"", () => {
+      for (const result of [undefined, notFound, failed, tooLarge]) {
+        assert.deepEqual(getDetails(checkOne(LLPIN), result), getDetails(checkOne(LLPIN)));
+      }
+    });
+
+    test("ST-2: past the limit, state and year are \"Not checked\"", () => {
+      const [, listing, state, year, type] = getDetails(pastLimit(LLPIN)).map(({ value }) => value);
+      assert.deepEqual([listing, state, year, type], ["Not applicable to LLPs", "Not checked", "Not checked", "LLP"]);
+    });
+
+    test("an answer from an earlier check is used, even past the limit", () => {
+      assert.equal(getRegister(pastLimit(LLPIN), foundLlp()).state, "found");
+      assert.equal(getDetails(pastLimit(LLPIN), notFound)[2].value, "Not available");
+    });
+  });
+
+  test("T25: \"not found\" never says that the company does not exist", () => {
+    const { state, messages } = registerOf(CIN, notFound);
+    assert.equal(state, "not_found");
+    assert.deepEqual(messages, ["The format is valid, but this identifier is not in the register copy we use. This does not mean the company or LLP does not exist. It is a dated copy, and some records are missing."]);
+    assert.deepEqual(getDetails(checkOne(CIN), notFound), getDetails(checkOne(CIN))); // everything the CIN says stays
+  });
+
+  test("T27: explains the missing Chhattisgarh companies", () => {
+    assert.match(registerOf("L27106CT1999PLC013756", notFound).messages[1], /no Chhattisgarh companies/);
+  });
+
+  test("a failed lookup is \"unavailable\", never \"not found\", and says if there were too many requests", () => {
+    assert.equal(registerOf(CIN, failed).state, "unavailable");
+    assert.deepEqual(registerOf(CIN, failed).messages, ["The format is valid, but registration information could not be retrieved right now. Try again in a few minutes."]);
+    assert.deepEqual(registerOf(CIN, rateLimited).messages, ["The format is valid, but registration information could not be retrieved right now, because the register is receiving too many requests. Try again in a few minutes."]);
+    for (const result of [failed, rateLimited]) assert.doesNotMatch(registerOf(CIN, result).messages.join(), /not found|exist|invalid/i);
+  });
+
+  test("T95: a record that is too large keeps everything from the CIN, and nothing suggests waiting", () => {
+    const { state, messages } = registerOf(CIN, tooLarge);
+    assert.equal(state, "unavailable");
+    assert.deepEqual(messages, ["The format is valid, but the register's details for this identifier exceed this tool's size limit and cannot be displayed. Trying again will not resolve this issue."]);
+    assert.doesNotMatch(messages.join(), /minute|later|right now|not found|exist|invalid/i);
+    assert.deepEqual(getDetails(checkOne(CIN), tooLarge), getDetails(checkOne(CIN)));
+    assert.equal(summarizeRegister(check(CIN), new Map([[CIN, tooLarge]])), "Register: 1 unavailable. The format results above are not affected.");
+  });
+
+  test("T44 and DATA-3: nothing calls the data live, or says that a company or LLP does not exist", async () => {
+    const page = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+    const results = [undefined, { outcome: "waiting" }, found(), found({ name: null, year: null, dateIsWrong: true }), foundLlp(), notFound, failed, rateLimited, tooLarge];
+    const words = [CIN, LLPIN, "L27106CT1999PLC013756"].flatMap((line) => (
+      results.map((result) => JSON.stringify([registerOf(line, result), getDetails(checkOne(line), result)]))));
+
+    for (const text of [page, ...words]) {
+      assert.doesNotMatch(text, /\blive\b|real-time|\bcurrent\b|up to date/i);
+      const rest = text.replace(/does not mean (that )?(a|the) company or LLP does not exist/g, "");
+      assert.doesNotMatch(rest, /exist/i);
+    }
+  });
+
+  test("ST-1: an entry past the limit is waiting too, if an earlier check has asked about it", () => {
+    for (const line of [CIN, LLPIN]) assert.equal(getRegister(pastLimit(line), { outcome: "waiting" }).state, "waiting");
+    assert.equal(summarizeRegister(check(CIN), new Map([[CIN, { outcome: "waiting" }]])), "Checking the register for 1 entry…");
+  });
+
+  test("shows which entries are waiting, and which are past the limit", () => {
+    const entries = check(...cins(26), cin(1), cin(26));
+    const states = entries.map((entry) => getRegister(entry).state);
+    assert.deepEqual(states, [...Array(25).fill("waiting"), "not_checked", "waiting", "not_checked"]);
+  });
+
+  test("entries that are not valid have nothing from the register", () => {
+    for (const line of [INVALID, FOREIGN, "hello"]) assert.equal(registerOf(line, failed), null);
+  });
+
+  test("VAL-2: no lookup result changes the format result", () => {
+    const entry = checkOne(CIN);
+    const before = structuredClone(entry);
+    for (const result of [found(), notFound, failed, rateLimited, tooLarge]) {
+      getRegister(entry, result);
+      getDetails(entry, result);
+      assert.deepEqual(getStatus(entry), { name: "valid", label: "Valid format" });
+      assert.equal(needsAttention(entry), false);
+    }
+    assert.deepEqual(entry, before);
+  });
+
+  test("the summary counts every outcome separately, including repeats", () => {
+    const entries = check(...cins(26), cin(1), INVALID);
+    assert.equal(summarizeRegister(entries, new Map()), "Checking the register for 26 entries…");
+    assert.equal(summarizeRegister(check(CIN), new Map()), "Checking the register for 1 entry…");
+
+    const results = new Map(cins(25).map((identifier) => [identifier, found()]));
+    assert.equal(summarizeRegister(entries, results), "Register: 26 found, 1 not checked.");
+    results.set(cin(2), notFound).set(cin(3), failed);
+    assert.equal(
+      summarizeRegister(entries, results),
+      "Register: 24 found, 1 not found, 1 unavailable, 1 not checked. The format results above are not affected.",
+    );
+    assert.equal(summarizeRegister(check(INVALID, "hello"), new Map()), "");
   });
 });
 

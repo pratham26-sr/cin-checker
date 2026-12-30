@@ -5,7 +5,9 @@
 import { createServer } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
+import { POST as lookUp } from "../api/lookup.js";
 
 const PORT = Number(process.env.PORT ?? 3000); // the tests use 0, which means any free port
 // realpath() gives the true location: it follows links and uses the real upper and lower case.
@@ -44,7 +46,31 @@ function send(response, status, headers, body) {
   response.end(body);
 }
 
+// Runs the real backend function, in the way that Vercel would.
+async function sendLookup(request, response) {
+  if (request.method !== "POST") {
+    send(response, 405, { "Content-Type": PLAIN_TEXT, Allow: "POST" }, "Method not allowed");
+    return;
+  }
+  const reply = await lookUp(new Request("http://localhost/api/lookup", {
+    method: "POST",
+    headers: { "Content-Type": request.headers["content-type"] ?? "" },
+    body: await text(request),
+  }));
+  send(response, reply.status, Object.fromEntries(reply.headers), await reply.text());
+}
+
 const server = createServer(async (request, response) => {
+  if (request.url === "/api/lookup") {
+    try {
+      await sendLookup(request, response);
+    } catch (error) {
+      console.error(`Lookup failed: ${error?.name}`); // the message could contain something private
+      send(response, 500, { "Content-Type": PLAIN_TEXT }, "Something went wrong");
+    }
+    return;
+  }
+
   if (request.method !== "GET" && request.method !== "HEAD") {
     send(response, 405, { "Content-Type": PLAIN_TEXT, Allow: "GET, HEAD" }, "Method not allowed");
     return;
