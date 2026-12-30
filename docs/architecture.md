@@ -113,7 +113,7 @@ L17110MH1973PLC01978
 3. **Decode and show.** Line 1 immediately shows Company, Listed, Maharashtra, 1973, Public limited. Line 2 shows only "LLP", because an LLPIN contains nothing else. Both say "Checking the register…".
 4. **Request.** The page sends `identifiersToLookUp`, here lines 1 and 2, to `/api/lookup`. Line 3 is not sent.
 5. **Check again.** The backend validates both itself, because anyone can send it a request without using our page.
-6. **Look up.** The backend adds the secret key and asks data.gov.in about each one.
+6. **Look up.** The backend adds the secret key and asks data.gov.in about each one. The second request starts half a second after the first (API-10).
 7. **Reply.** It returns only the fields we need, never the key or registered addresses.
 8. **Combine.** Line 1 gains its name, status and class. Its listing, state and year now come from the register too. Line 2 gains its name, status, state and year. Each detail is labelled "From register" or "Decoded from CIN".
 
@@ -161,7 +161,7 @@ There are four time limits, each longer than the one before:
   - **What we saw:** on 30 December 2026 we cut a connection 2 seconds into a lookup. Chrome sent the same request again at once, while our backend was still working on the first one. This was a local test on one computer. We have not tested it on Vercel or in other browsers.
   - **What it can cost:** our backend remembers nothing between requests, so it looks up the same numbers again. Each repeat can use up to 50 more requests (25 numbers, with one retry each) of the data.gov.in limit that all visitors share. A repeat also starts later, so it may still be running after the 60 seconds above.
 - A request that needs more than 20 seconds just to reach the backend could still be running after 60.
-- The limits of 25 numbers and 3 at a time apply to each check. Different lists checked quickly one after another run side by side.
+- The limits of 25 numbers, 3 at a time and half a second between requests apply to each check. Different lists checked quickly one after another run side by side.
 
 ## 5. The backend request
 
@@ -275,7 +275,7 @@ This is a calculated limit, not a measurement. The largest reply that our search
 | Someone skips our page | Validated again. Never more than 25 lookups, 50 entries or 2,000 bytes per request, and never more than 30,000 bytes in a reply | `api/lookup.js` |
 | Someone pastes code | Shown as plain text, never run | `app.js` |
 
-**Remaining risk:** the limits above apply to one request. Someone could still send many requests on purpose and use up the shared API limit. Counting requests in our own code would need storage, which is too much for the MVP. Vercel's firewall can do it instead, and the free plan includes one rate-limit rule for each project [H11]. **That rule is not set up yet,** so repeated requests are not limited. It is recommended before the lookup goes to production. The core page works either way.
+**Remaining risk:** the limits above apply to one request. So does the half second between lookups (API-10), because each run of the backend knows only its own requests. Several visitors at the same time can therefore cause more than 2 lookups each second. Someone could still send many requests on purpose and use up the shared API limit. Counting requests in our own code would need storage, which is too much for the MVP. Vercel's firewall can do it instead, and the free plan includes one rate-limit rule for each project [H11]. **That rule is not set up yet,** so repeated requests are not limited. It is recommended before the lookup goes to production. The core page works either way.
 
 ## 7. Hosting
 

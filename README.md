@@ -56,7 +56,7 @@ The details come from the Company Master Data of the Ministry of Corporate Affai
 
 1. Your browser checks every line and shows the format results.
 2. It sends up to 25 different valid numbers to this app's own backend, `/api/lookup`.
-3. The backend checks them again, adds the secret API key and asks data.gov.in about each one. It asks about at most 3 at a time.
+3. The backend checks them again, adds the secret API key and asks data.gov.in about each one. It asks about at most 3 at a time, and starts each request at least half a second after the one before. So 25 numbers take about 12.5 seconds if the answers are quick.
 4. The page adds the answers to the results.
 
 Each valid number gets one of four answers:
@@ -74,7 +74,7 @@ Each valid number gets one of four answers:
 - **Company type** is decoded from the CIN. The register's own class, such as Private or Public, is shown beside it. They are different things: a not-for-profit company can have the class Private.
 - **A registration date that is impossible, in the future or before 1850** is never shown. The year then comes from the CIN, and the page says so.
 
-**When the register is unavailable,** the format results stay on the page and are not affected. The backend waits up to 8 seconds for each answer, tries once more after a temporary failure, and stops after 30 seconds. If data.gov.in says it is receiving too many requests, the backend stops asking. Press **Check** again later to retry only the numbers that failed.
+**When the register is unavailable,** the format results stay on the page and are not affected. The backend waits up to 8 seconds for each answer, tries once more after a temporary failure, and stops after 30 seconds, even if some numbers still have no answer. If data.gov.in says it is receiving too many requests, the backend stops asking. Press **Check** again later to retry only the numbers that failed.
 
 **While a lookup is running,** the Check button is off until you change the text. If you change it and check again, the page sends only new numbers, not those already being looked up. If there is no reply after 35 seconds, the page says so and lets you go on. A reply that comes later is still shown.
 
@@ -83,7 +83,7 @@ Each valid number gets one of four answers:
 - It is a dated copy, not the live register. When checked on 29 December 2026, its newest registration was from 5 August 2026. That is not the date when the copy was published, and a newer copy may exist.
 - Some records are missing. It appears to have no Chhattisgarh companies, for example.
 - A status is as old as the copy, so it may have changed since.
-- All visitors share one API key, so heavy use can make lookups unavailable for a while. **Repeated requests are not limited yet:** no rate limit has been set up on the hosting service.
+- All visitors share one API key, so heavy use can make lookups unavailable for a while. The half second between requests applies to each check, not to all visitors together. **Repeated requests are not limited yet:** no rate limit has been set up on the hosting service.
 
 For anything important, check with the [Ministry of Corporate Affairs](https://www.mca.gov.in/).
 

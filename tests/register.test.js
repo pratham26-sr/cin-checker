@@ -4,13 +4,15 @@
 
 import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { lookUpAll, todayInIndia } from "../src/register.js";
+import { LIMITS, lookUpAll, todayInIndia } from "../src/register.js";
+import { MAX_LOOKUPS } from "../public/js/list.js";
+import { onPretendClock } from "./pretend-clock.js";
 
 const CIN = "L17110MH1973PLC019786";
 const LLPIN = "AAA-0565";
 const KEY = "MADE-UP-KEY-123";
 const TODAY = "2026-12-30";
-const FAST = { atOnce: 3, attemptMs: 40, retryDelayMs: 5, totalMs: 2_000 }; // so failures take milliseconds
+const FAST = { atOnce: 3, startGapMs: 0, attemptMs: 40, retryDelayMs: 5, totalMs: 2_000 }; // so failures take milliseconds
 
 const cins = (count) => Array.from({ length: count }, (_, index) => `U74999DL2020PTC${String(index + 1).padStart(6, "0")}`);
 
@@ -290,7 +292,7 @@ describe("several lookups", () => {
   test("T36: when every request hangs, everything still stops at the total limit", async () => {
     fakeRegister((identifier, attempt, options) => hang(options));
     const startedAt = performance.now();
-    const results = await lookUp(cins(25), { atOnce: 3, attemptMs: 80, retryDelayMs: 10, totalMs: 300 });
+    const results = await lookUp(cins(25), { atOnce: 3, startGapMs: 0, attemptMs: 80, retryDelayMs: 10, totalMs: 300 });
     const took = performance.now() - startedAt;
     assert.ok(took < 600, `took ${took} ms`);
     assert.equal(results.length, 25);
@@ -303,6 +305,103 @@ describe("several lookups", () => {
     const startedAt = performance.now();
     assert.deepEqual(await lookUpOne(CIN, { ...FAST, attemptMs: 5_000, totalMs: 100 }), failure(CIN, "timeout"));
     assert.ok(performance.now() - startedAt < 1_000);
+  });
+});
+
+describe("requests are spread out, because data.gov.in refuses a burst", () => {
+  let startTimes; // for each request, in milliseconds since just before the lookups began
+
+  function timedRegister(answer) {
+    const began = Date.now();
+    startTimes = [];
+    fakeRegister((...request) => {
+      startTimes.push(Date.now() - began);
+      return answer(...request);
+    });
+  }
+
+  // No request may start before its turn. The 5 milliseconds are for the rounding of the clocks.
+  // A busy computer can start one late, so on the real clock this does not check for that. Nothing can be
+  // late on the pretend clock, so the tests that use it also say how late a request may be.
+  function assertSpreadOut(gap, maxLate = Infinity) {
+    startTimes.forEach((time, index) => {
+      const late = time - index * gap;
+      assert.ok(late >= -5 && late <= maxLate, `request ${index + 1} started after ${time} ms`);
+    });
+  }
+
+  // These use the real limits. Answers of 1,400 milliseconds are the harder case: a new request can still
+  // start every 500, but only while 3 run at once and the gap is counted from start to start.
+  const answerTimes = { "quick answers do not make requests start sooner": 0, "slower answers do not make them start later": 1_400 };
+  for (const [name, answerMs] of Object.entries(answerTimes)) {
+    test(`T96: ${name}`, async (t) => {
+      const list = cins(25);
+      const { result: results } = await onPretendClock(t, () => {
+        timedRegister(async (identifier) => {
+          await new Promise((done) => setTimeout(done, answerMs));
+          return found(identifier);
+        });
+        return lookUp(list, LIMITS);
+      });
+      assertSpreadOut(500, 50);
+      assert.deepEqual(requested, list); // in the order of the list
+      assert.deepEqual(results.map(({ identifier, outcome }) => [identifier, outcome]), list.map((cin) => [cin, "found"]));
+    });
+  }
+
+  test("T96: retries keep the same pace, and 25 numbers with one retry each fit in the total limit", async (t) => {
+    const { result: results, took } = await onPretendClock(t, () => {
+      timedRegister((identifier, attempt) => (attempt === 1 ? json({}, 503) : found(identifier)));
+      return lookUp(cins(25), LIMITS);
+    });
+    assert.equal(requested.length, 50); // two for each number
+    assertSpreadOut(500, 50);
+    assert.ok(took < LIMITS.totalMs, `took ${took} ms`);
+    assert.ok(results.every(({ outcome }) => outcome === "found"));
+  });
+
+  test("a retry waits for its turn too", async () => {
+    timedRegister((identifier, attempt) => (attempt === 1 ? json({}, 503) : found(identifier)));
+    const results = await lookUp(cins(4), { ...FAST, startGapMs: 50 });
+    assert.equal(requested.length, 8); // two for each number
+    assertSpreadOut(50);
+    assert.ok(results.every(({ outcome }) => outcome === "found"));
+  });
+
+  test("T38: slow answers still never overlap more than 3 at a time", async () => {
+    let running = 0;
+    let most = 0;
+    timedRegister(async (identifier) => {
+      most = Math.max(most, ++running);
+      await new Promise((done) => setTimeout(done, 150));
+      running--;
+      return found(identifier);
+    });
+    await lookUp(cins(9), { ...FAST, startGapMs: 10, attemptMs: 1_000 });
+    assert.equal(most, 3);
+    assertSpreadOut(10);
+  });
+
+  test("T33: after a refusal nothing more is sent, earlier results stay, and the rest do not wait", async () => {
+    timedRegister((identifier) => (requested.length === 3 ? json({}, 429) : found(identifier)));
+    const startedAt = performance.now();
+    const results = await lookUp(cins(25), { ...FAST, startGapMs: 100 });
+    assert.equal(requested.length, 3);
+    assert.deepEqual(results.map(({ outcome, reason }) => reason ?? outcome), ["found", "found", ...Array(23).fill("rate_limited")]);
+    assert.ok(performance.now() - startedAt < 1_500); // 22 more turns would take another 2.2 seconds
+  });
+
+  test("API-7: waiting for a turn never lasts longer than the total limit", async () => {
+    timedRegister((identifier) => found(identifier));
+    const startedAt = performance.now();
+    const results = await lookUp(cins(5), { ...FAST, startGapMs: 2_000, totalMs: 100 });
+    assert.ok(performance.now() - startedAt < 1_000);
+    assert.equal(requested.length, 1);
+    assert.deepEqual(results.map(({ outcome, reason }) => reason ?? outcome), ["found", ...Array(4).fill("out_of_time")]);
+  });
+
+  test("the real limits leave time for 25 numbers, even if every one needs its retry", () => {
+    assert.ok(2 * MAX_LOOKUPS * LIMITS.startGapMs < LIMITS.totalMs);
   });
 });
 

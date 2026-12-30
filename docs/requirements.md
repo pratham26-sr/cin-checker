@@ -209,8 +209,8 @@ Each entry has `line`, `sameAsLine` (the first occurrence's line, or `null`) and
 The assignment asks for "a list" and gives no maximum, so validation has no such limit. **The limit of 25 is ours, and applies only to lookups:**
 
 - The API needs one request per identifier, and all visitors share one key [R 11.5, 11.14].
-- It blocked us once after about 90 lookups. With one retry each, 25 identifiers need at most 50 requests, which stays below that single observation [R 11.9].
-- When the API is healthy, 25 lookups should take about 5 seconds.
+- It blocked us after about 90 lookups in one test. With one retry each, 25 identifiers need at most 50 requests, which stays below that observation [R 11.9]. A quick burst was refused much sooner, so requests are also spread out (API-10).
+- With quick answers, 25 lookups take about 12.5 seconds (section 6).
 
 IN-13 is only a safety limit, to stop an enormous paste from freezing the page.
 
@@ -347,6 +347,7 @@ Suggested corrections are shown to the user, never applied automatically.
 | API-7 | MUST | Finish all lookups in a submission within **30 seconds**. Mark unfinished ones "Register unavailable" | [D] |
 | API-8 | MUST | Use a record only if its `CIN` field exactly matches the identifier requested | [D] |
 | API-9 | MUST | Never follow a redirect (a reply that says "ask this other address instead"), because that could send the key to another site. Treat it as a connection failure | [D] |
+| API-10 | MUST | Start the requests of one submission at least **500 ms** apart, so about 2 each second. This includes retries. The number must be easy to change | [D] |
 
 **What each API response means:**
 
@@ -362,7 +363,11 @@ Suggested corrections are shown to the user, never applied automatically.
 | HTTP 400, 401 or 403, or the key is missing | No | Register unavailable. Log it as a setup problem |
 | Unreadable response, a non-matching record, or several records | No | Register unavailable. Log it as unexpected |
 
-**Why API-7 is needed:** in the worst case, each identifier takes 17 seconds (8 + 1 + 8). With 25 identifiers, 3 at a time, that is about **2½ minutes**. When the API is healthy, we expect about 5 seconds. This is an estimate from our tests.
+**Why API-7 is needed:** in the worst case, each identifier takes 17 seconds (8 + 1 + 8). With 25 identifiers, 3 at a time, that is about **2½ minutes**.
+
+**Why API-10 is needed:** a limit of 3 at once does not prevent a burst. When answers are quick, about 8 requests start each second, and the API refused one such burst (section 12). The number of 500 ms is our judgement, because no limit is documented. It applies to one submission, which is one run of the backend. It is **not** a limit for all visitors together: each run spaces out only its own requests, even when several run at the same time.
+
+**How long 25 identifiers take:** about **12.5 seconds** for the first attempts if answers are quick, because the last request starts 12 seconds after the first. Retries and slow answers add to that. The 30 seconds of API-7 remain the actual limit, so some results may be "Register unavailable" if requests take too long.
 
 ## 7. Result states
 
@@ -573,7 +578,7 @@ Which result belongs to which entry:
 | REL-7 | MUST | A working lookup is the goal. Test it from the host early, and try another suitable free host if it fails | [D] |
 | REL-8 | MUST | If the API still cannot be reached, keep the offline CIN features working and tell users clearly that register details are unavailable | [D] |
 
-**No promise of capacity.** The API blocked us once after about 90 lookups. That is one observation, not a documented limit. A different run of 60 lookups in 69 seconds was not blocked. All visitors share one key, so several people using the application together could cause a block.
+**No promise of capacity.** The API has blocked us twice: after about 90 lookups over several minutes [R 11.9], and on 30 December 2026, when 25 lookups were sent without spacing and only 10 were answered. These are observations, not a documented limit. A different run of 60 lookups in 69 seconds was not blocked. All visitors share one key, and API-10 spaces out only one submission, so several people using the application together could still cause a block.
 
 ## 13. Out of scope for the MVP
 
@@ -698,6 +703,7 @@ Expected results come from our tests on 29 December 2026. They may change when t
 | T38 | 10 lookups | Never more than 3 at once |
 | T92 | data.gov.in redirects the request to another site (API-9) | The other site is never asked, so it cannot get the key. "Register unavailable" |
 | T95 | The details of a record are over the size limit (SEC-9) | Exactly one attempt. The message says that the details exceed the size limit, and does not suggest waiting. No part of the record is shown. Everything decoded from the CIN stays |
+| T96 | 25 identifiers with quick answers, with slower ones, and with a retry for each (API-10) | Requests, including retries, start 500 ms apart, neither sooner nor later. With quick answers, all 25 take about 12.5 seconds. Even with a retry for each, everything finishes within 30 seconds |
 
 **Checking again (UX-4) and waiting too long (UX-10), also simulated:**
 
@@ -872,6 +878,7 @@ Written on 30 December 2026. **This section is only a record.** The current requ
 | OUT-5 | The explanation "so this year comes from the CIN" was for every entry, but an LLPIN contains no year | An LLP shows "Not available", with a shorter explanation |
 | DATA-6 (SHOULD) | Show the dataset's publication date, and stop showing the date in DATA-5 once a newer copy is published | Not built. The page only says how far the registrations went when we checked (DATA-5). That is not a publication date, and not a promise that the data is fresh |
 | API-9 | Nothing about redirects | Never followed |
+| API-10 | At most 3 lookups at once, but nothing about how quickly they follow each other | Requests also start at least 500 ms apart within one submission |
 | IN-18 | No limits for one request, apart from the 25 lookups | 2,000 bytes and 50 entries |
 | SEC-9 | No limit for the size of a reply | 30,000 bytes, with limits for its parts |
 | ST-5 | Only "rate limited" was reported separately from other failures | "Record too large" is too, and its message does not suggest waiting |

@@ -9,6 +9,7 @@ const REGISTER_ADDRESS = "https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82
 
 export const LIMITS = {
   atOnce: 3, // API-3
+  startGapMs: 500, // from one request's start time to the next, so about 2 start each second
   attemptMs: 8_000, // API-4
   retryDelayMs: 1_000, // API-5
   totalMs: 30_000, // API-7
@@ -31,7 +32,7 @@ const OLDEST_EXPECTED_DATE = "1850-01-01"; // OUT-5
 // today is a date such as "2026-12-30".
 export async function lookUpAll(identifiers, { apiKey, today = todayInIndia(), limits = LIMITS }) {
   // Shared by every lookup in this submission.
-  const run = { apiKey, today, limits, endsAt: Date.now() + limits.totalMs, rateLimited: false };
+  const run = { apiKey, today, limits, endsAt: Date.now() + limits.totalMs, nextStartAt: 0, rateLimited: false };
   const results = [];
   let next = 0;
 
@@ -62,8 +63,24 @@ async function lookUpOne(identifier, run) {
   return tryOnce(identifier, run);
 }
 
+// Gives a request the next free start time, and waits for it. Start times are startGapMs apart, in the
+// order in which they are asked for. Running only 3 at once is not enough: when answers are quick,
+// about 8 requests start each second, and data.gov.in has refused such a burst (HTTP 429).
+// This spreads out one submission only. It cannot see the requests of other visitors.
+async function waitForTurn(run) {
+  const startsAt = Math.max(Date.now(), run.nextStartAt);
+  run.nextStartAt = startsAt + run.limits.startGapMs;
+
+  // After a refusal, or at the total limit, nothing more is sent. So there is nothing to wait for.
+  const waitUntil = Math.min(startsAt, run.endsAt);
+  while (Date.now() < waitUntil && !run.rateLimited) {
+    await wait(Math.max(1, waitUntil - Date.now())); // a timer can end a moment early, so check again
+  }
+}
+
 async function tryOnce(identifier, run) {
   if (!run.apiKey) return unavailable("key_missing");
+  await waitForTurn(run); // the retry waits for its turn too
   if (run.rateLimited) return unavailable("rate_limited"); // one refusal stops the rest (API-6)
   const timeLeft = run.endsAt - Date.now();
   if (timeLeft <= 0) return unavailable("out_of_time");

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import * as backend from "../api/lookup.js";
+import { LIMITS } from "../src/register.js";
+import { onPretendClock } from "./pretend-clock.js";
 
 const CIN = "L17110MH1973PLC019786";
 const LLPIN = "AAA-0565";
@@ -14,11 +16,13 @@ const cins = (count) => Array.from({ length: count }, (_, index) => `U74999DL202
 const realFetch = globalThis.fetch;
 const realKey = process.env.DATA_GOV_IN_API_KEY;
 const realError = console.error;
+const realGap = LIMITS.startGapMs;
 let requested;
 let logs;
 
 beforeEach(() => {
   process.env.DATA_GOV_IN_API_KEY = KEY;
+  LIMITS.startGapMs = 0; // or every test with 25 lookups would take 12 seconds. Two tests use the real gap
   logs = [];
   console.error = (...parts) => logs.push(parts.join(" "));
   fakeRegister((identifier) => found(identifier));
@@ -26,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = realFetch;
   console.error = realError;
+  LIMITS.startGapMs = realGap;
   if (realKey === undefined) delete process.env.DATA_GOV_IN_API_KEY;
   else process.env.DATA_GOV_IN_API_KEY = realKey;
 });
@@ -83,6 +88,36 @@ describe("accepted requests", () => {
     assert.equal((await send([...list, list[0]])).status, 200);
     assert.equal(requested.length, 25);
     assert.equal(most, 3);
+  });
+
+  test("with the real limits, requests to the register start half a second apart", async () => {
+    LIMITS.startGapMs = realGap;
+    const began = performance.now();
+    const startTimes = [];
+    fakeRegister((identifier) => {
+      startTimes.push(performance.now() - began);
+      return found(identifier);
+    });
+    assert.equal((await send(cins(3))).status, 200);
+    assert.equal(startTimes.length, 3);
+    // 5 milliseconds are for the rounding of the clocks.
+    startTimes.forEach((time, index) => assert.ok(time >= index * 500 - 5, `request ${index + 1} started after ${time} ms`));
+  });
+
+  // On a pretend clock, a busy computer cannot make a request late. So this also checks the latest time allowed.
+  test("T96: with the real limits, no request starts late, and 25 numbers take about 12.5 seconds", async (t) => {
+    LIMITS.startGapMs = realGap;
+    const startTimes = [];
+    fakeRegister(async (identifier) => {
+      startTimes.push(Date.now());
+      await new Promise((done) => setTimeout(done, 450)); // a usual answer
+      return found(identifier);
+    });
+    const { result, took } = await onPretendClock(t, () => send(cins(25)));
+    assert.equal(result.status, 200);
+    assert.deepEqual(requested, cins(25));
+    startTimes.forEach((time, index) => assert.ok(time >= index * 500 && time <= index * 500 + 50, `request ${index + 1} started after ${time} ms`));
+    assert.ok(took >= 12_400 && took <= 12_600, `took ${took} ms`);
   });
 });
 
