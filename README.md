@@ -90,7 +90,7 @@ cin-checker/
 └── package.json            Project settings and commands
 ```
 
-The documents in `docs/` also describe a planned register lookup, which is not part of the app yet.
+There is no backend: everything runs in the browser. The documents in `docs/` also describe an optional register lookup, which is not part of this app. It was built on the `hosting-test` branch, but not released, because in two tests the government data service answered only the first 10 of 25 numbers.
 
 ## Deployment
 

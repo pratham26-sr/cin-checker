@@ -5,12 +5,13 @@
 | Status | **Approved.** One question about exporting chats is open in section 16.1. 29 December 2026 |
 | Deadline | 31 December 2026, 11:59 PM IST |
 | Based on | The original assignment, the developer's decisions, and [research.md](research.md), mainly sections 10 and 11 |
+| Production | The core page only, at https://cin-checker-inky.vercel.app. The register lookup is an optional addition that was not released. See [What applies to Production](#what-applies-to-production) |
 
 This document says **what** the application must do. It does not choose technologies or describe how to build it. Section 3.1 is the one exception: it defines a function's inputs and results, because later parts depend on them.
 
 ## How to read this document
 
-**MUST** is required for the MVP. **SHOULD** is wanted, but can be dropped if time runs out.
+**MUST** is required for the MVP. **SHOULD** is wanted, but can be dropped if time runs out. For the register lookup, both apply only if the lookup is released, because the assignment does not ask for one.
 
 Each requirement shows where it came from:
 
@@ -21,6 +22,28 @@ Each requirement shows where it came from:
 | **[D]** | A decision approved by the developer |
 
 Checked against the original assignment on 29 December 2026. Section 18 maps every requirement in it. "R 11.9" means section 11.9 of research.md, which keeps its own VERIFIED, UNVERIFIED and ASSUMPTION labels.
+
+### What applies to Production
+
+**Decided on 31 December 2026 [D]:** the core page is submitted without the register lookup. The lookup was built and tested on the `hosting-test` branch, but it could not complete long lists reliably ([architecture.md](architecture.md), section 5).
+
+Its rules stay in this document unchanged, as a record of what was approved. They do not apply to Production:
+
+| Section | Only for the lookup |
+|---|---|
+| 1 | VAL-2 |
+| 3 | IN-11, IN-15 and IN-16. LIST-7 to LIST-9 are built and tested, but the page does not use their result |
+| 5.1 | Everything from the register |
+| 6 | Everything |
+| 7 | The last five states, and ST-1, ST-2, ST-3 and ST-5 |
+| 8 | The "found" columns, the "Not checked" wording, the name, the status, and every OUT rule except OUT-8 |
+| 9 | DATA-4 to DATA-8, and the label "From register" |
+| 10 | The lookup messages |
+| 11 | SEC-1 to SEC-3, SEC-5 and SEC-7 |
+| 12 | REL-2, REL-4 to REL-8, and the note about capacity |
+| 14 | Sections 14.3 and 14.4, and the lookup part of any other test |
+
+**What this costs:** the assignment asks for a state and a year for each identifier. An LLPIN contains neither, so Production shows "Not available" for both and says why.
 
 ### Terms
 
@@ -48,16 +71,16 @@ A user pastes a list of CINs and LLPINs, one per line, and gets back what each o
 | Part | Source |
 |---|---|
 | Validate each identifier and decode what it means | **[A]** The core of the task |
-| Look up the register | **[D]** Our addition |
-| Show the entity's name and status | **[D]** Our addition, from the register |
+| Look up the register | **[D]** Our optional addition. Not in Production |
+| Show the entity's name and status | **[D]** Our optional addition, from the register. Not in Production |
 
-The assignment never asks for a lookup. We add one because an LLPIN contains no state or year, although the assignment asks for both. It also adds the name and confirms whether a record exists.
+The assignment never asks for a lookup. We designed one because an LLPIN contains no state or year, although the assignment asks for both. It would also add the name and confirm whether a record exists.
 
 **The core must therefore never depend on the lookup.** Every detail the assignment asks for about a CIN comes from the CIN itself.
 
 ### 1.1 Two separate answers
 
-The application answers two different questions and never mixes them:
+There are two different questions, and the application never mixes them. Production answers only the first. The second needs the optional lookup:
 
 | | Format validity | Register existence |
 |---|---|---|
@@ -76,8 +99,8 @@ The application answers two different questions and never mixes them:
 
 - One page with a text box and a results area
 - Validation that works without the data.gov.in API
-- Lookup of correctly formed identifiers in the register
 - Clear labels showing where each value came from
+- Optional, not in Production: lookup of correctly formed identifiers in the register
 
 Section 13 lists what is out of scope.
 
@@ -312,7 +335,7 @@ Source: [R 2.4].
 
 ### 5.1 LLP details that need a lookup
 
-An LLPIN is only a reference number, so most details must come from the register:
+An LLPIN is only a reference number, so its other details can only come from the register. Production has no lookup. It follows the last column, and does not show a name or status:
 
 | Detail | From the LLPIN alone | From the register | If not found or unavailable |
 |---|---|---|---|
@@ -334,6 +357,8 @@ This format matched all 146 LLPs in our sample, but **we found no official defin
 Suggested corrections are shown to the user, never applied automatically.
 
 ## 6. API lookup behaviour
+
+*Only for the optional lookup. Not in Production.*
 
 | ID | Level | Requirement | Source |
 |---|---|---|---|
@@ -362,7 +387,7 @@ Suggested corrections are shown to the user, never applied automatically.
 
 ## 7. Result states
 
-Every identifier ends in exactly one state:
+Every identifier ends in exactly one state. Production has three: **Invalid format**, **Not supported** and a plain **Valid format**, which shows the decoded details. The last five states in this table need the optional lookup:
 
 | State | When | What is shown |
 |---|---|---|
@@ -382,7 +407,7 @@ Every identifier ends in exactly one state:
 
 ## 8. Required output fields
 
-The assignment asks for details 1 to 7 [A]. The name and status are our additions [D].
+The assignment asks for details 1 to 7 [A]. The name and status are our additions [D], and need the optional lookup. Production shows details 1 to 7 as in the "not found or unavailable" columns, and no name or status.
 
 | # | Detail | Company: found | Company: not found or unavailable | LLP: found | LLP: not found or unavailable |
 |---|---|---|---|---|---|
@@ -479,6 +504,8 @@ The values shown in quotes, and the suggested corrections, always come from the 
 
 ### Lookup messages
 
+*Only for the optional lookup. Not in Production.*
+
 | State | Message |
 |---|---|
 | Not found | The format is valid, but this identifier is not in the register copy we use. **This does not mean the company or LLP does not exist.** The copy is not live, and some records are missing. |
@@ -564,7 +591,7 @@ The values shown in quotes, and the suggested corrections, always come from the 
 
 ## 14. Acceptance criteria and test scenarios
 
-**The MVP is accepted when every MUST test passes.** Tests marked "Simulated" use a fake API response, so they are repeatable and don't use the shared key.
+**The Production MVP is considered complete for submission when all applicable tests that can be satisfied without an external register lookup pass, subject to the limitations explicitly disclosed in this document.** This is the developer's documented scope decision, not a claim that every detail in the original assignment is available. In particular, Production cannot provide an LLP's state or year because an LLPIN does not encode them and the optional register lookup was not released. [What applies to Production](#what-applies-to-production) shows which tests, and which parts of other tests, are only for the lookup. Tests marked "Simulated" use a fake API response, so they are repeatable and do not use the shared key.
 
 ### 14.1 Input
 
@@ -643,6 +670,8 @@ The values shown in quotes, and the suggested corrections, always come from the 
 
 ### 14.3 Lookups with the real API
 
+*Only for the optional lookup. Not in Production.*
+
 Expected results come from our tests on 29 December 2026. They may change when the dataset is updated.
 
 | # | Input | Expected result |
@@ -658,6 +687,8 @@ Expected results come from our tests on 29 December 2026. They may change when t
 **T23 also protects against a hidden bug.** A misspelled filter name makes the API return an empty list, which looks the same as "not found" [R 11.7].
 
 ### 14.4 API failures (simulated)
+
+*Only for the optional lookup. Not in Production.*
 
 | # | Situation | Expected result |
 |---|---|---|
@@ -691,7 +722,7 @@ Expected results come from our tests on 29 December 2026. They may change when t
 | T47 | Check `AAA-0565` with the API unavailable (simulated) | Valid format, LLP. Listing "Not applicable". Name, state and year "Not available" |
 | T48 | Compare T23 and T24 with section 8 | All seven details, the name and the status are present, each with its source |
 | T53 | `AAA-0072` | Found, with status "Strike Off". Still "Valid format". Seen in the third-party mirror only, so confirm it first |
-| T54 | Turn the lookup off completely and check T23 | Every assignment detail is still shown. Name and status "Not available" |
+| T54 | Turn the lookup off completely and check T23 | Every assignment detail is still shown. The page has no name or status rows |
 | T55 | Ask someone who has never seen the page to check a CIN | They succeed without help |
 
 ### 14.7 Delivery
@@ -740,6 +771,8 @@ The assignment asks for the story of the project [A]: what you built, how the pa
 2. **Early hosting test:** put the core page online as soon as it works, and test one API lookup from there.
 3. **Register integration:** name, status, and LLP state and year.
 4. **Final deployment and full tests.**
+
+**What happened:** steps 1 and 2 are done, and the core page is in Production. Step 3 was built on `hosting-test`, but not released, so the core page is the final version.
 
 ### How the project is scored
 
@@ -816,22 +849,22 @@ The developer approved all 46 proposals on 29 December 2026, with the conditions
 
 ### 16.3 Not yet known
 
-1. Does the API work from a free host with servers in India? (REL-5)
+1. Does the API work from a free host with servers in India? (REL-5) **Answered on 30 December 2026:** yes, from Vercel's Mumbai servers. But in two tests it answered only 10 of 25 identifiers, then refused more.
 2. What exact attribution text does the open data licence require? (DATA-7)
 3. What do `ULL`, `FLC` and `PLN` officially mean?
 4. Is there an official MCA list of state codes, to confirm `CT` and settle `CG`?
 
 ## 17. Where the assignment and research conflict
 
-None of these prevents us from meeting the assignment.
+For CINs, none of these prevents us from meeting the assignment. For LLPINs, Production cannot show a state or year (first row). Anything below about the register applies only to the optional lookup.
 
 | Assignment expects | Research found | How we handle it |
 |---|---|---|
-| State and year for each identifier | An LLPIN contains neither [R 3] | Get them from the register, or show "Not available" |
+| State and year for each identifier | An LLPIN contains neither [R 3] | Production shows "Not available" and says why. The lookup would get them from the register |
 | Listed or unlisted for each identifier | The register has no listing status for LLPs [R 10.5] | "Not applicable to LLPs" |
 | Valid or not | A correct format does not prove that a company exists [R 5] | Two separate answers (section 1.1) |
 | "Every Indian company has a 21-character CIN" | Correct, but some real companies are missing from the register copy [R 11.11] | "Not found" never means "does not exist" |
-| One state, year and type | The CIN and the register sometimes disagree [R 2.4, 2.5] | Register first, with a note |
+| One state, year and type | The CIN and the register sometimes disagree [R 2.4, 2.5] | Production shows what the CIN says. With the lookup: register first, with a note |
 | Any free host | The API may block servers outside India [R 10.8] | Test it. The core works on any host |
 
 **Older research statement that no longer applies:** research section 5 proposed rejecting future years. Section 11.12 replaced that with a warning, which this document follows.
@@ -847,7 +880,7 @@ None of these prevents us from meeting the assignment.
 
 ## 18. Assignment checklist
 
-Every requirement in the original assignment:
+Every requirement in the original assignment. Tests T23 to T29, T47 and T48 need the optional lookup. For Production, T54 and the automated tests check the details decoded from the CIN:
 
 | Original wording | Covered by | Tests |
 |---|---|---|
