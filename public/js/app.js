@@ -41,6 +41,9 @@ exampleButton.addEventListener("click", safely(fillExample));
 moreButton.addEventListener("click", safely(showMore));
 find("filter-all").addEventListener("change", safely(applyFilter));
 attentionFilter.addEventListener("change", safely(applyFilter));
+window.addEventListener("resize", fitTextBox); // a narrower box may wrap more lines
+
+fitTextBox(); // in case the browser has kept text from before
 
 // Wraps a function so that an unexpected error becomes a plain message.
 // Results are hidden too, because they may be only half drawn.
@@ -86,8 +89,16 @@ function check() {
   checkedText = text; // only now, because everything above has worked
   setOutdated(false);
   results.hidden = false;
+  fadeInResults();
   resultsHeading.scrollIntoView(); // on a phone, the results start below the screen
   resultsHeading.focus({ preventScroll: true });
+}
+
+// A short fade shows that these results are new, even when the same text is checked again.
+// Nothing waits for it, and it is left out for people who asked their device for less motion.
+function fadeInResults() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  results.animate({ opacity: [0, 1] }, { duration: 200, easing: "ease-out" });
 }
 
 function nextPaint() {
@@ -112,8 +123,19 @@ function clearInputError() {
 // Old results stay while the user corrects the text, because they list the mistakes to fix.
 // The browser fires "input" for typing, pasting, cutting and undoing, but not for our own changes.
 function handleTextChange() {
+  fitTextBox();
   clearInputError();
   if (!results.hidden) setOutdated(textBox.value !== checkedText);
+}
+
+// Makes the text box as tall as its text. The largest height is in styles.css.
+function fitTextBox() {
+  const position = window.scrollY;
+  textBox.style.height = "auto"; // back to one line first, so that the box can also shrink
+  const borders = textBox.offsetHeight - textBox.clientHeight;
+  textBox.style.height = `${textBox.scrollHeight + borders}px`;
+  // For a moment the page was shorter, which can scroll it up. Go back if that happened.
+  if (window.scrollY !== position) window.scrollTo(window.scrollX, position);
 }
 
 function setOutdated(isOutdated) {
@@ -131,6 +153,7 @@ function fillExample() {
   const wouldLoseText = textBox.value.trim() !== "" && textBox.value !== EXAMPLE;
   if (wouldLoseText && !window.confirm("Replace your text with the example?")) return;
   textBox.value = EXAMPLE;
+  fitTextBox();
   clearInputError();
   clearResults();
   textBox.focus();
